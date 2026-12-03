@@ -185,4 +185,57 @@ struct UnderlineTabBarStylingTests {
         #expect(abs(button.intrinsicContentSize.width - (labelSize.width + 32)) < 0.5)
         #expect(abs(button.intrinsicContentSize.height - (labelSize.height + 22)) < 0.5)
     }
+
+    @Test("changing titleFont invalidates tab width and repositions the underline")
+    func titleFontChangeRepositionsUnderline() throws {
+        let bar = makeLaidOutBar(titles: ["Home", "Explore", "Notifications"])
+        bar.setSelectedIndex(1, animated: false)
+        let beforeMidX = try #require(underlineView(in: bar)).frame.midX
+
+        bar.titleFont = .systemFont(ofSize: 26, weight: .bold)
+        bar.layoutIfNeeded()
+
+        let buttonMidX = bar.buttons[1].convert(CGPoint(x: bar.buttons[1].bounds.midX, y: 0), to: bar).x
+        let afterMidX = try #require(underlineView(in: bar)).frame.midX
+        #expect(afterMidX > beforeMidX)
+        #expect(abs(afterMidX - buttonMidX) < 1)
+    }
+
+    @Test("pre-layout fillEqually computes equal slot position before buttons lay out")
+    func preLayoutFillEquallyUnderlinePosition() throws {
+        let bar = UnderlineTabBarView(titles: ["A", "B", "C"], distribution: .fillEqually)
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: bar.preferredHeight)
+        // Intentionally call setSelectedIndex before the first layout pass.
+        bar.setSelectedIndex(1, animated: false)
+
+        let underline = try #require(underlineView(in: bar))
+        #expect(abs(underline.frame.midX - 160) < 1)
+    }
+
+    @Test("pre-selected off-screen tab scrolls into view on first layout")
+    func preSelectedOffScreenTabScrollsIntoView() throws {
+        let titles = (1...12).map { "Category \($0)" }
+        let bar = UnderlineTabBarView(titles: titles)
+        bar.setSelectedIndex(10, animated: false)
+
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: bar.preferredHeight)
+        bar.layoutIfNeeded()
+
+        let scroller = try #require(bar.subviews.compactMap { $0 as? UIScrollView }.first)
+        #expect(scroller.contentOffset.x > 0)
+    }
+
+    @Test("reloading empty titles clears transition tracking state")
+    func emptyReloadClearsTransitionTracking() throws {
+        let bar = makeLaidOutBar(titles: ["One", "Two"])
+        bar.setTransitionProgress(from: 0, to: 1, progress: 0.4)
+
+        bar.reloadTabs(titles: [])
+        bar.reloadTabs(titles: ["Alpha", "Beta"])
+        bar.layoutIfNeeded()
+
+        let firstMidX = bar.buttons[0].convert(CGPoint(x: bar.buttons[0].bounds.midX, y: 0), to: bar).x
+        let underline = try #require(underlineView(in: bar))
+        #expect(abs(underline.frame.midX - firstMidX) < 1)
+    }
 }

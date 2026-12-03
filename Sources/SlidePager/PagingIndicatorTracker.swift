@@ -70,7 +70,7 @@ struct PagingIndicatorTracker: Equatable {
         let progress = (offsetX - resting) / width
         // The page controller jumps the scroll view back to center when a
         // swipe completes. That is not the user dragging back.
-        if abs(progress) < 0.05, abs(progress - lastProgress) > 0.5 {
+        if !fingerDown, abs(progress) < 0.05, abs(progress - lastProgress) > 0.5 {
             lastProgress = 0
             originIndex = nil
             suppressFollow = true

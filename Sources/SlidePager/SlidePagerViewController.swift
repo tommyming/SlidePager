@@ -130,6 +130,7 @@ open class SlidePagerViewController: UIViewController {
     // MARK: - Scroll coordination state
 
     private var pageObservations: [PageScrollObservation] = []
+    private weak var configuredPagingScrollView: UIScrollView?
     private var pagingOffsetObservation: NSKeyValueObservation?
     private var pagingIndicator = PagingIndicatorTracker()
     private var programmaticTransitionToken: Int = 0
@@ -326,9 +327,10 @@ open class SlidePagerViewController: UIViewController {
         guard isViewLoaded, pageHostView.superview != nil, view.bounds.width > 0 else { return }
         stopCoast()
         if animated {
+            view.layoutIfNeeded()
             UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
                 self.applyStickyGeometry(preservingCollapse: true)
-                self.contentView.layoutIfNeeded()
+                self.view.layoutIfNeeded()
             }
         } else {
             applyStickyGeometry(preservingCollapse: true)
@@ -357,6 +359,7 @@ open class SlidePagerViewController: UIViewController {
         stopCoast()
         resetDecelTracking()
         collapseDrag = nil
+        pagingIndicator = PagingIndicatorTracker()
         _tabBar.reloadTabs(titles: tabTitles(for: newPages))
         let page = newPages[index]
         let displayed = pageViewController.viewControllers?.first
@@ -515,6 +518,7 @@ open class SlidePagerViewController: UIViewController {
         NSLayoutConstraint.deactivate(tabBarEdgeConstraints)
         tabBarEdgeConstraints = []
         if let installed = installedTabBar, installed !== tabBar {
+            (installed as? SlidePagerTabBar)?.onSelection = nil
             installed.removeFromSuperview()
         }
         installedTabBar = tabBar
@@ -524,7 +528,7 @@ open class SlidePagerViewController: UIViewController {
             contentView.addSubview(tabBar)
         }
         tabBarHeight?.isActive = false
-        tabBarHeight = tabBar.heightAnchor.constraint(equalToConstant: max(1, tabBar.preferredHeight))
+        tabBarHeight = tabBar.heightAnchor.constraint(equalToConstant: max(0, tabBar.preferredHeight))
         tabBarEdgeConstraints = [
             tabBar.topAnchor.constraint(equalTo: headerContainer.bottomAnchor),
             tabBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
@@ -895,7 +899,7 @@ open class SlidePagerViewController: UIViewController {
         let width = view.bounds.width
         let topInset = view.safeAreaInsets.top
         let newHeaderHeight = resolveHeaderHeight(width: width)
-        let tabHeight = _tabBar.preferredHeight
+        let tabHeight = max(0, _tabBar.preferredHeight)
         let pageHostSize = max(0, view.bounds.height - topInset - tabHeight)
 
         let oldMax = resolvedHeaderHeight
@@ -1524,14 +1528,8 @@ extension SlidePagerViewController {
         observePagingScroll()
         if let current = currentPageScrollView {
             attachObservers(for: current)
-            installPagePanRelay(on: current)
         }
         updateOuterScrollsToTop()
-        for observation in pageObservations {
-            if let scrollView = observation.scrollView {
-                installPagePanRelay(on: scrollView)
-            }
-        }
     }
 
     private func pagingScrollView() -> UIScrollView? {
@@ -1539,7 +1537,8 @@ extension SlidePagerViewController {
     }
 
     private func installPagingPanRelay() {
-        guard let paging = pagingScrollView() else { return }
+        guard let paging = pagingScrollView(), configuredPagingScrollView !== paging else { return }
+        configuredPagingScrollView = paging
         let pan = paging.panGestureRecognizer
         // The scroll view must remain its pan's delegate. A policy consulted
         // from gestureRecognizerShouldBegin yields vertical drags instead.

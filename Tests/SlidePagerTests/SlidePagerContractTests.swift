@@ -105,6 +105,15 @@ private final class RecordingTabBar: UIView, SlidePagerTabBar {
     }
 }
 
+/// Custom tab bar with zero height (e.g. hiding tabs for a single-page layout).
+@MainActor
+private final class ZeroHeightTabBar: UIView, SlidePagerTabBar {
+    var preferredHeight: CGFloat { 0 }
+    var onSelection: ((Int) -> Void)?
+    func reloadTabs(titles: [String]) {}
+    func setSelectedIndex(_ index: Int, animated: Bool) {}
+}
+
 @MainActor
 private final class ContractRecorder: SlidePagerDelegate {
     var selections: [Int] = []
@@ -769,5 +778,48 @@ struct SlidePagerContractTests {
         // Back to scrollable page: outerScrollView yields scrollsToTop again.
         pager.selectPage(at: 0, animated: false)
         #expect(!pager.outerScrollView.scrollsToTop)
+    }
+
+    @Test("swapping tabBarView clears onSelection on the replaced bar")
+    func swappingTabBarClearsOldSelectionCallback() {
+        let made = makePager()
+        load(made.pager)
+        let oldBar = made.tabBar
+        #expect(oldBar.onSelection != nil)
+
+        let replacement = RecordingTabBar()
+        made.pager.tabBarView = replacement
+
+        #expect(oldBar.onSelection == nil)
+        #expect(replacement.onSelection != nil)
+    }
+
+    @Test("a zero-height custom tab bar reserves zero height cleanly")
+    func zeroHeightTabBarSupported() {
+        let bar = ZeroHeightTabBar()
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: bar,
+            pages: [ContractListPage(title: "Only")]
+        )
+        load(pager)
+
+        #expect(close(bar.bounds.height, 0))
+        #expect(close(pager.outerScrollView.contentSize.height, pager.view.bounds.height + 200))
+    }
+
+    @Test("animated updateHeaderHeight updates outerScrollView contentSize in sync")
+    func animatedHeaderHeightUpdatesOuterContentSize() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+        made.pager.stickyState = .collapsed
+
+        made.pager.updateHeaderHeight(120, animated: true)
+
+        #expect(made.pager.currentHeaderHeight == 120)
+        #expect(made.pager.stickyState == .collapsed)
+        #expect(close(made.pager.outerScrollView.contentOffset.y, 120))
+        #expect(close(made.pager.outerScrollView.contentSize.height, made.pager.view.bounds.height + 120))
     }
 }

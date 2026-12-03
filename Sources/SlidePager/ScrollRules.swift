@@ -58,7 +58,7 @@ enum ScrollRules {
 
     /// Remaining finger-direction speed after coasting for `time` seconds.
     static func coastSpeed(velocity: CGFloat, decelerationRate: CGFloat, time: CGFloat) -> CGFloat {
-        guard decelerationRate > 0, time >= 0 else { return 0 }
+        guard decelerationRate > 0, decelerationRate < 1, time >= 0 else { return 0 }
         return velocity * pow(decelerationRate, 1000 * time)
     }
 

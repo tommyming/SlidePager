@@ -62,6 +62,8 @@ struct ScrollRulesAdditionalTests {
     @Test("coast speed rejects invalid inputs", arguments: [
         (CGFloat(800), CGFloat(0)),
         (800, -1),
+        (800, 1),
+        (800, 1.05),
     ])
     func coastSpeedRejectsInvalidInput(velocity: CGFloat, rate: CGFloat) {
         #expect(ScrollRules.coastSpeed(velocity: velocity, decelerationRate: rate, time: 0.25) == 0)

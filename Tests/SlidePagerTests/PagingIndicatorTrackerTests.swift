@@ -145,4 +145,19 @@ struct PagingIndicatorTrackerTests {
         #expect(to == 0)
         #expect(abs(progress - 0.4) < 0.001)
     }
+
+    @Test func `fast finger-down reversal near center does not report recentered`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+        _ = move(&tracker, offset: resting + width * 0.7, selected: 0, fingerDown: true)
+
+        let reversed = move(&tracker, offset: resting + width * 0.02, selected: 0, fingerDown: true)
+        guard case .follow(let from, let to, let progress) = reversed else {
+            Issue.record("expected follow during finger-down reversal, got \(reversed)")
+            return
+        }
+        #expect(from == 0)
+        #expect(to == 1)
+        #expect(abs(progress - 0.02) < 0.001)
+    }
 }

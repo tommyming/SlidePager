@@ -8,7 +8,10 @@ final class TabButton: UIControl {
     var onSelect: ((Int) -> Void)?
 
     var titleFont: UIFont = .systemFont(ofSize: 15, weight: .semibold) {
-        didSet { titleLabel.font = titleFont }
+        didSet {
+            titleLabel.font = titleFont
+            invalidateIntrinsicContentSize()
+        }
     }
 
     var textColor: UIColor = .secondaryLabel {
@@ -31,9 +34,14 @@ final class TabButton: UIControl {
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
+        let topPadding = titleLabel.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 11)
+        topPadding.priority = .defaultHigh
+        let bottomPadding = titleLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -11)
+        bottomPadding.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 11),
-            titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -11),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            topPadding,
+            bottomPadding,
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
         ])
@@ -91,7 +99,12 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     }
 
     open var titleFont: UIFont = .systemFont(ofSize: 15, weight: .semibold) {
-        didSet { buttons.forEach { $0.titleFont = titleFont } }
+        didSet {
+            buttons.forEach { $0.titleFont = titleFont }
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
     }
 
     open var tabTitleColor: UIColor = .secondaryLabel {
@@ -116,8 +129,10 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     private(set) var buttons: [TabButton] = []
     private let underlineView = UIView()
     private(set) var selectedIndex: Int = 0
-    private var isAnimatingSelection = false
+    private var selectionAnimationToken: Int = 0
+    private(set) var isAnimatingSelection = false
     private var isTrackingTransition = false
+    private var needsScrollSelectionIntoView = false
     private var fillWidthConstraint: NSLayoutConstraint?
 
     public init(titles: [String], distribution: Distribution = .leading) {
@@ -186,6 +201,9 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     // MARK: - SlidePagerTabBar
 
     public func reloadTabs(titles: [String]) {
+        selectionAnimationToken += 1
+        isAnimatingSelection = false
+        isTrackingTransition = false
         buttons.forEach { $0.removeFromSuperview() }
         buttons = titles.enumerated().map { index, title in
             let button = TabButton(title: title, index: index)
@@ -198,8 +216,12 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             stackView.addArrangedSubview(button)
             return button
         }
+        stackView.setNeedsLayout()
+        scrollView.setNeedsLayout()
+        setNeedsLayout()
         if titles.isEmpty {
             selectedIndex = 0
+            needsScrollSelectionIntoView = false
             underlineView.frame = .zero
             return
         }
@@ -223,6 +245,8 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         let start = underlineFrame(for: from)
         let end = underlineFrame(for: to)
         guard start != .zero, end != .zero else { return }
+        selectionAnimationToken += 1
+        isAnimatingSelection = false
         isTrackingTransition = clamped > 0.001 && clamped < 0.999
         underlineView.frame = CGRect(
             x: start.minX + (end.minX - start.minX) * clamped,
@@ -241,6 +265,9 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         // before measuring the indicator's target frame.
         scrollView.layoutIfNeeded()
         stackView.layoutIfNeeded()
+        if needsScrollSelectionIntoView {
+            scrollSelectionIntoView(animated: false)
+        }
         guard buttons.indices.contains(selectedIndex) else { return }
         let frame = underlineFrame(for: selectedIndex)
         guard frame.width > 0 else { return }
@@ -254,11 +281,13 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             stackView.distribution = .fill
             fillWidthConstraint?.isActive = false
             scrollView.isScrollEnabled = true
+            needsScrollSelectionIntoView = buttons.indices.contains(selectedIndex)
         case .fillEqually:
             stackView.distribution = .fillEqually
             fillWidthConstraint?.isActive = true
             scrollView.isScrollEnabled = false
             scrollView.contentOffset = .zero
+            needsScrollSelectionIntoView = false
         }
         stackView.setNeedsLayout()
         scrollView.setNeedsLayout()
@@ -268,30 +297,51 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     private func underlineFrame(for index: Int) -> CGRect {
         guard buttons.indices.contains(index) else { return .zero }
         let button = buttons[index]
-        let buttonWidth = button.bounds.width > 0 ? button.bounds.width : button.intrinsicContentSize.width
-        guard buttonWidth > 0 else { return .zero }
+        let buttonWidth: CGFloat
         let midX: CGFloat
         if button.bounds.width > 0 {
+            buttonWidth = button.bounds.width
             // `button.frame` is in the stack, not the scroll view. Convert so the
             // indicator sits on the tab it is following.
             midX = scrollView.convert(CGPoint(x: button.bounds.midX, y: 0), from: button).x
-        } else if effectiveUserInterfaceLayoutDirection == .rightToLeft {
-            let totalWidth = stackView.layoutMargins.left
-                + stackView.layoutMargins.right
-                + buttons.reduce(0) { $0 + $1.intrinsicContentSize.width }
-                + stackView.spacing * CGFloat(max(0, buttons.count - 1))
-            let containerWidth = max(bounds.width, totalWidth)
-            var trailingX = containerWidth - stackView.layoutMargins.right
-            for candidate in buttons.prefix(index) {
-                trailingX -= candidate.intrinsicContentSize.width + stackView.spacing
+        } else if distribution == .fillEqually, bounds.width > 0 {
+            let count = CGFloat(buttons.count)
+            let available = bounds.width
+                - stackView.layoutMargins.left
+                - stackView.layoutMargins.right
+                - stackView.spacing * max(0, count - 1)
+            buttonWidth = max(0, available / count)
+            guard buttonWidth > 0 else { return .zero }
+            if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+                let trailingX = bounds.width - stackView.layoutMargins.right
+                    - CGFloat(index) * (buttonWidth + stackView.spacing)
+                midX = trailingX - buttonWidth / 2
+            } else {
+                let leadingX = stackView.layoutMargins.left
+                    + CGFloat(index) * (buttonWidth + stackView.spacing)
+                midX = leadingX + buttonWidth / 2
             }
-            midX = trailingX - buttonWidth / 2
         } else {
-            var x = stackView.layoutMargins.left
-            for candidate in buttons.prefix(index) {
-                x += candidate.intrinsicContentSize.width + stackView.spacing
+            buttonWidth = button.intrinsicContentSize.width
+            guard buttonWidth > 0 else { return .zero }
+            if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+                let totalWidth = stackView.layoutMargins.left
+                    + stackView.layoutMargins.right
+                    + buttons.reduce(0) { $0 + $1.intrinsicContentSize.width }
+                    + stackView.spacing * CGFloat(max(0, buttons.count - 1))
+                let containerWidth = max(bounds.width, totalWidth)
+                var trailingX = containerWidth - stackView.layoutMargins.right
+                for candidate in buttons.prefix(index) {
+                    trailingX -= candidate.intrinsicContentSize.width + stackView.spacing
+                }
+                midX = trailingX - buttonWidth / 2
+            } else {
+                var x = stackView.layoutMargins.left
+                for candidate in buttons.prefix(index) {
+                    x += candidate.intrinsicContentSize.width + stackView.spacing
+                }
+                midX = x + buttonWidth / 2
             }
-            midX = x + buttonWidth / 2
         }
         let width = min(28, max(12, buttonWidth - 16))
         return CGRect(x: midX - width / 2, y: bounds.height - 3, width: width, height: 3)
@@ -301,6 +351,8 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         guard bounds.width > 0, buttons.indices.contains(selectedIndex) else { return }
         let target = underlineFrame(for: selectedIndex)
         guard target != .zero else { return }
+        selectionAnimationToken += 1
+        let token = selectionAnimationToken
         if animated, underlineView.frame != .zero {
             isAnimatingSelection = true
             UIView.animate(
@@ -308,15 +360,27 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
                 delay: 0,
                 options: [.curveEaseInOut, .beginFromCurrentState],
                 animations: { self.underlineView.frame = target },
-                completion: { [weak self] _ in self?.isAnimatingSelection = false }
+                completion: { [weak self] _ in
+                    guard let self, self.selectionAnimationToken == token else { return }
+                    self.isAnimatingSelection = false
+                }
             )
         } else {
+            isAnimatingSelection = false
             underlineView.frame = target
         }
     }
 
     private func scrollSelectionIntoView(animated: Bool) {
-        guard buttons.indices.contains(selectedIndex), scrollView.bounds.width > 0 else { return }
+        guard buttons.indices.contains(selectedIndex),
+              scrollView.bounds.width > 0,
+              buttons[selectedIndex].bounds.width > 0,
+              scrollView.contentSize.width > 0
+        else {
+            needsScrollSelectionIntoView = buttons.indices.contains(selectedIndex)
+            return
+        }
+        needsScrollSelectionIntoView = false
         let button = buttons[selectedIndex]
         let buttonMidX = scrollView.convert(CGPoint(x: button.bounds.midX, y: 0), from: button).x
         let targetX = buttonMidX - scrollView.bounds.width / 2
