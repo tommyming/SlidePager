@@ -50,7 +50,7 @@ struct PagingIndicatorTrackerTests {
         #expect(late == .follow(from: 0, to: 1, progress: 1))
 
         let jump = move(&tracker, offset: resting, selected: 1)
-        #expect(jump == .recentered)
+        #expect(jump == .recentered(from: 0))
 
         let after = move(&tracker, offset: resting + 20, selected: 1)
         #expect(after == .unchanged)
@@ -65,7 +65,30 @@ struct PagingIndicatorTrackerTests {
         #expect(late == .follow(from: 2, to: 1, progress: 1))
 
         let jump = move(&tracker, offset: resting, selected: 1)
-        #expect(jump == .recentered)
+        #expect(jump == .recentered(from: 2))
+    }
+
+    @Test func `recenter jump while finger is still down advances cleanly to the next page`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+        _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
+
+        // UIPageViewController can recenter mid-drag when dragging across a full page.
+        let jump = move(&tracker, offset: resting, selected: 1, fingerDown: true)
+        #expect(jump == .recentered(from: 0))
+
+        let next = move(&tracker, offset: resting + width * 0.5, selected: 1, fingerDown: true)
+        #expect(next == .follow(from: 1, to: 2, progress: 0.5))
+    }
+
+    @Test func `completed swipe recentering after deceleration ends does not report cancelled`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+        _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
+
+        // Scroll view ends deceleration and jumps back to resting in one step.
+        let settled = move(&tracker, offset: resting, selected: 0, interacting: false)
+        #expect(settled == .resting)
     }
 
     @Test func `a new finger after recenter starts from the settled page`() {
@@ -159,5 +182,22 @@ struct PagingIndicatorTrackerTests {
         #expect(from == 0)
         #expect(to == 1)
         #expect(abs(progress - 0.02) < 0.001)
+    }
+
+    @Test func `container resize re-seeds resting offset from the new width`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+
+        // Container rotates to width 800; first drag sample starts from 800.
+        let rotated = tracker.consume(
+            offsetX: 1000,
+            oldOffsetX: 800,
+            width: 800,
+            interacting: true,
+            fingerDown: true,
+            selectedIndex: 0,
+            pageCount: 4
+        )
+        #expect(rotated == .follow(from: 0, to: 1, progress: 0.25))
     }
 }

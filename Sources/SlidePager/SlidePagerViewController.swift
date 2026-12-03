@@ -359,7 +359,12 @@ open class SlidePagerViewController: UIViewController {
         stopCoast()
         resetDecelTracking()
         collapseDrag = nil
-        pagingIndicator = PagingIndicatorTracker()
+        let paging = pagingScrollView()
+        let validPaging = paging.flatMap { $0.bounds.width > 1 ? $0 : nil }
+        pagingIndicator = PagingIndicatorTracker(
+            restingOffsetX: validPaging?.contentOffset.x,
+            restingWidth: validPaging?.bounds.width
+        )
         _tabBar.reloadTabs(titles: tabTitles(for: newPages))
         let page = newPages[index]
         let displayed = pageViewController.viewControllers?.first
@@ -1313,11 +1318,17 @@ extension SlidePagerViewController: UIPageViewControllerDataSource, UIPageViewCo
               let index = pages.firstIndex(of: current)
         else {
             if !completed {
-                pinIndicatorToVisiblePage()
+                pinIndicatorToVisiblePage(avoidingOrigin: nil)
             }
             return
         }
+        let changed = index != _selectedIndex
         settleCurrentPage(to: index, animated: false, notify: true)
+        if !changed {
+            // Ensure the tab bar clears transition tracking and centers the
+            // underline even if KVO already advanced `_selectedIndex`.
+            _tabBar.setSelectedIndex(index, animated: false)
+        }
     }
 }
 
@@ -1348,6 +1359,10 @@ extension SlidePagerViewController {
             scrollView.contentOffset = offset
             isClampingPagingOffset = false
         }
+        // Ignore offset samples produced by an in-flight programmatic
+        // `setViewControllers(..., animated: true)` so they never overwrite
+        // `pagingIndicator.restingOffsetX` with a mid-animation X offset.
+        guard pendingTransitionIndex == nil else { return }
         let width = scrollView.bounds.width
         guard width > 1 else { return }
         let interacting = scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
@@ -1363,11 +1378,15 @@ extension SlidePagerViewController {
         ) {
         case .resting:
             syncSelectionFromVisiblePage()
-        case .recentered, .cancelled:
-            // The page controller jumped back to the settled page or a partial
-            // swipe snapped back to the starting page. Pin the indicator so
+        case .recentered(let origin):
+            // The page controller jumped back to center after completing a
+            // swipe. Pin to the landed page, but do not snap back to `origin`
+            // if `pageViewController.viewControllers` has not updated yet.
+            pinIndicatorToVisiblePage(avoidingOrigin: origin)
+        case .cancelled:
+            // A partial swipe snapped back to the starting page. Re-pin so
             // transition-tracking state clears cleanly.
-            pinIndicatorToVisiblePage()
+            pinIndicatorToVisiblePage(avoidingOrigin: nil)
         case .follow(let from, let to, let progress):
             _tabBar.setTransitionProgress(from: from, to: to, progress: progress)
         case .unchanged:
@@ -1377,15 +1396,17 @@ extension SlidePagerViewController {
 
     /// Moves the indicator onto the page the page controller is showing.
     ///
-    /// Called when that controller recenters its scroll view. `selectedIndex`
-    /// may already match, but the indicator can still be on the wrong tab.
-    private func pinIndicatorToVisiblePage() {
+    /// Called when that controller recenters its scroll view or cancels a
+    /// partial swipe. When `avoidingOrigin` is set and the page controller
+    /// still reports `origin`, the underline stays where the swipe placed it
+    /// until `didFinishAnimating` commits the landed page.
+    private func pinIndicatorToVisiblePage(avoidingOrigin origin: Int?) {
         guard let current = pageViewController.viewControllers?.first,
               let index = pages.firstIndex(of: current)
         else { return }
         if index != _selectedIndex {
             settleCurrentPage(to: index, animated: false, notify: true)
-        } else {
+        } else if origin == nil || index != origin {
             _tabBar.setSelectedIndex(index, animated: false)
         }
     }

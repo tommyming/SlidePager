@@ -822,4 +822,43 @@ struct SlidePagerContractTests {
         #expect(close(made.pager.outerScrollView.contentOffset.y, 120))
         #expect(close(made.pager.outerScrollView.contentSize.height, made.pager.view.bounds.height + 120))
     }
+
+    @Test("a layout pass at progress 1.0 before settle does not snap the underline back to the old tab")
+    func layoutAtFullProgressDoesNotSnapBack() throws {
+        let bar = UnderlineTabBarView(titles: ["List", "Grid", "Short", "List 2"])
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: bar,
+            pages: [
+                ContractListPage(title: "List"),
+                ContractListPage(title: "Grid"),
+                ContractStaticPage(),
+                ContractListPage(title: "List 2"),
+            ]
+        )
+        load(pager)
+
+        let underline = try #require(findUnderline(in: bar))
+        bar.setTransitionProgress(from: 0, to: 1, progress: 1.0)
+        let targetMidX = underline.frame.midX
+
+        // Layout triggered while the incoming page mounts (before setSelectedIndex)
+        // must leave the underline on the incoming tab, not snap back to tab 0.
+        bar.setNeedsLayout()
+        bar.layoutIfNeeded()
+        #expect(close(underline.frame.midX, targetMidX, epsilon: 0.5))
+
+        // Settling via didFinishAnimating clears transition tracking and keeps it centered.
+        let pvc = try #require(pager.children.compactMap { $0 as? UIPageViewController }.first)
+        pvc.setViewControllers([pager.pages[1]], direction: .forward, animated: false)
+        pager.pageViewController(
+            pvc,
+            didFinishAnimating: true,
+            previousViewControllers: [pager.pages[0]],
+            transitionCompleted: true
+        )
+        #expect(bar.selectedIndex == 1)
+        #expect(close(underline.frame.midX, targetMidX, epsilon: 0.5))
+    }
 }

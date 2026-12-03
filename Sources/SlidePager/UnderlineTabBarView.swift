@@ -247,7 +247,11 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         guard start != .zero, end != .zero else { return }
         selectionAnimationToken += 1
         isAnimatingSelection = false
-        isTrackingTransition = clamped > 0.001 && clamped < 0.999
+        // Stay in transition-tracking mode all the way through progress == 1
+        // so layout passes triggered while the incoming page mounts do not snap
+        // the indicator back to the previous `selectedIndex` before settle.
+        isTrackingTransition = clamped > 0.001
+        underlineView.layer.removeAllAnimations()
         underlineView.frame = CGRect(
             x: start.minX + (end.minX - start.minX) * clamped,
             y: start.minY,
@@ -367,6 +371,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             )
         } else {
             isAnimatingSelection = false
+            underlineView.layer.removeAllAnimations()
             underlineView.frame = target
         }
     }

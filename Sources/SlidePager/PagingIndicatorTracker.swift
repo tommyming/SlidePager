@@ -10,16 +10,23 @@ import CoreGraphics
 /// ignored until the gesture ends.
 struct PagingIndicatorTracker: Equatable {
     private(set) var restingOffsetX: CGFloat?
+    private var restingWidth: CGFloat?
     private var lastProgress: CGFloat = 0
     private var originIndex: Int?
     private var suppressFollow = false
     private var didFollowInGesture = false
 
+    init(restingOffsetX: CGFloat? = nil, restingWidth: CGFloat? = nil) {
+        self.restingOffsetX = restingOffsetX
+        self.restingWidth = restingWidth
+    }
+
     enum Result: Equatable {
         /// The scroll view is at rest. Sync the selection from the visible page.
         case resting
-        /// The page controller recentered. Pin the indicator to the landed page.
-        case recentered
+        /// The page controller recentered after a swipe starting at `from`.
+        /// Pin the indicator to the landed page without snapping back to `from`.
+        case recentered(from: Int?)
         /// An interactive swipe returned to its starting page without switching.
         /// Re-pin the indicator so tracking state is cleared cleanly.
         case cancelled
@@ -42,13 +49,21 @@ struct PagingIndicatorTracker: Equatable {
         guard width > 1, pageCount > 0 else { return .unchanged }
         if !interacting {
             let previousResting = restingOffsetX
+            let previousLastProgress = lastProgress
             let wasFollowing = didFollowInGesture
             restingOffsetX = offsetX
+            restingWidth = width
             lastProgress = 0
             originIndex = nil
             suppressFollow = false
             didFollowInGesture = false
-            if wasFollowing, let previousResting, abs(offsetX - previousResting) < width * 0.05 {
+            // Only treat returning to the resting offset as a cancellation when
+            // the gesture never crossed the halfway point. A jump back to center
+            // from >= 0.5 is a completed-swipe recenter, not a cancel.
+            if wasFollowing,
+               abs(previousLastProgress) < 0.5,
+               let previousResting,
+               abs(offsetX - previousResting) < width * 0.05 {
                 return .cancelled
             }
             return .resting
@@ -63,19 +78,22 @@ struct PagingIndicatorTracker: Equatable {
         if !suppressFollow, originIndex == nil {
             originIndex = selectedIndex
         }
-        if restingOffsetX == nil {
+        if restingOffsetX == nil || (restingWidth != nil && abs(restingWidth! - width) > 1) {
             restingOffsetX = oldOffsetX ?? offsetX
+            restingWidth = width
         }
         let resting = restingOffsetX ?? width
         let progress = (offsetX - resting) / width
-        // The page controller jumps the scroll view back to center when a
-        // swipe completes. That is not the user dragging back.
-        if !fingerDown, abs(progress) < 0.05, abs(progress - lastProgress) > 0.5 {
+        // The page controller jumps the scroll view back to exact center when a
+        // swipe completes — even if the finger is still down during a full-page
+        // drag or rapid consecutive swipe. That is not the user dragging back.
+        if abs(progress) < 0.01, abs(progress - lastProgress) > 0.5 {
+            let origin = originIndex
             lastProgress = 0
             originIndex = nil
             suppressFollow = true
             didFollowInGesture = false
-            return .recentered
+            return .recentered(from: origin)
         }
         guard !suppressFollow else { return .unchanged }
         lastProgress = progress
