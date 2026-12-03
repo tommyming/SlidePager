@@ -13,12 +13,16 @@ struct PagingIndicatorTracker: Equatable {
     private var lastProgress: CGFloat = 0
     private var originIndex: Int?
     private var suppressFollow = false
+    private var didFollowInGesture = false
 
     enum Result: Equatable {
         /// The scroll view is at rest. Sync the selection from the visible page.
         case resting
         /// The page controller recentered. Pin the indicator to the landed page.
         case recentered
+        /// An interactive swipe returned to its starting page without switching.
+        /// Re-pin the indicator so tracking state is cleared cleanly.
+        case cancelled
         /// Slide the indicator from `from` toward `to`. `progress` is 0...1.
         case follow(from: Int, to: Int, progress: CGFloat)
         /// Interacting, but the indicator should stay where it is.
@@ -36,10 +40,16 @@ struct PagingIndicatorTracker: Equatable {
     ) -> Result {
         guard width > 1, pageCount > 0 else { return .unchanged }
         if !interacting {
+            let previousResting = restingOffsetX
+            let wasFollowing = didFollowInGesture
             restingOffsetX = offsetX
             lastProgress = 0
             originIndex = nil
             suppressFollow = false
+            didFollowInGesture = false
+            if wasFollowing, let previousResting, abs(offsetX - previousResting) < width * 0.05 {
+                return .cancelled
+            }
             return .resting
         }
         // A new finger starts a new gesture, even if the previous recenter
@@ -63,6 +73,7 @@ struct PagingIndicatorTracker: Equatable {
             lastProgress = 0
             originIndex = nil
             suppressFollow = true
+            didFollowInGesture = false
             return .recentered
         }
         guard !suppressFollow else { return .unchanged }
@@ -72,6 +83,7 @@ struct PagingIndicatorTracker: Equatable {
         let forward = progress > 0
         let to = forward ? min(pageCount - 1, from + 1) : max(0, from - 1)
         guard to != from, pagesContain(from, to, pageCount: pageCount) else { return .unchanged }
+        didFollowInGesture = true
         return .follow(from: from, to: to, progress: min(1, abs(progress)))
     }
 

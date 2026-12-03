@@ -197,7 +197,100 @@ struct SlidePagerContractTests {
         #expect(recorder.selections == [1])
         #expect(waitUntil { made.pager.selectedIndex == 1 }, "the animated transition should settle")
         #expect(recorder.transitions == [1])
-        #expect(made.tabBar.selectionCalls.contains { $0.index == 1 })
+        #expect(made.tabBar.selectionCalls.count == 1)
+        #expect(made.tabBar.selectionCalls.first?.index == 1)
+        #expect(made.tabBar.selectionCalls.first?.animated == true)
+    }
+
+    @Test("animated programmatic selection settles even without animations")
+    func animatedProgrammaticSelectWithoutAnimations() {
+        let made = makePager()
+        load(made.pager)
+        let recorder = ContractRecorder()
+        made.pager.delegate = recorder
+
+        UIView.performWithoutAnimation {
+            made.pager.selectPage(at: 2, animated: true)
+        }
+
+        #expect(waitUntil { made.pager.selectedIndex == 2 }, "completion handler should still settle")
+        #expect(recorder.transitions == [2])
+        #expect(made.tabBar.selectionCalls.last?.index == 2)
+        #expect(made.tabBar.selectionCalls.last?.animated == true)
+    }
+
+    @Test("animated programmatic selection settles even before layout gives the pager a width")
+    func animatedProgrammaticSelectAtZeroWidth() {
+        let made = makePager()
+        made.pager.loadViewIfNeeded()
+        // Width is still 0, so pagingScrollView KVO exits early; settlement must
+        // come from setViewControllers' completion handler.
+        let recorder = ContractRecorder()
+        made.pager.delegate = recorder
+
+        made.pager.selectPage(at: 2, animated: true)
+
+        #expect(waitUntil { made.pager.selectedIndex == 2 }, "completion handler should settle at zero width")
+        #expect(recorder.transitions == [2])
+        #expect(made.tabBar.selectionCalls.last?.index == 2)
+        #expect(made.tabBar.selectionCalls.last?.animated == true)
+    }
+
+    @Test("rapid animated tab taps settle on the final selection")
+    func rapidAnimatedTabTaps() {
+        let made = makePager()
+        load(made.pager)
+        let recorder = ContractRecorder()
+        made.pager.delegate = recorder
+
+        made.tabBar.onSelection?(1)
+        made.tabBar.onSelection?(2)
+
+        #expect(recorder.selections == [1, 2])
+        #expect(waitUntil { made.pager.selectedIndex == 2 }, "final tap should settle")
+        #expect(recorder.transitions.last == 2)
+        #expect(made.tabBar.selectionCalls.last?.index == 2)
+        #expect(made.tabBar.selectionCalls.last?.animated == true)
+    }
+
+    @Test("pre-load selectedIndex syncs the tab bar on load")
+    func preLoadSelectedIndexSyncsTabBar() {
+        let bar = UnderlineTabBarView(titles: ["Feed", "Grid", "About"])
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: bar,
+            pages: [
+                ContractListPage(title: "Feed"),
+                ContractListPage(title: "Grid"),
+                ContractListPage(title: "About"),
+            ]
+        )
+        pager.selectedIndex = 2
+        load(pager)
+
+        #expect(pager.selectedIndex == 2)
+        #expect(bar.selectedIndex == 2)
+        #expect(bar.buttons[2].isSelected)
+        #expect(!bar.buttons[0].isSelected)
+    }
+
+    @Test("updating pages while preserving the current page resyncs the tab bar")
+    func updatingPagesResyncsTabBar() {
+        let made = makePager()
+        load(made.pager)
+        made.pager.selectPage(at: 1, animated: false)
+
+        let recorder = ContractRecorder()
+        made.pager.delegate = recorder
+        let beforeCalls = made.tabBar.selectionCalls.count
+
+        made.pager.pages = made.pages + [ContractListPage(title: "Extra")]
+
+        #expect(made.pager.selectedIndex == 1)
+        #expect(made.tabBar.selectionCalls.count == beforeCalls + 1)
+        #expect(made.tabBar.selectionCalls.last?.index == 1)
+        #expect(recorder.transitions.isEmpty, "same displayed page should not fire a transition")
     }
 
     @Test("tapping the visible tab does nothing")
@@ -396,5 +489,96 @@ struct SlidePagerContractTests {
 
         pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
         #expect(pager.stickyState == .collapsed)
+    }
+
+    // MARK: - Removing header & headerless coordination
+
+    @Test("removing headerView clears explicit header height and pins immediately")
+    func removingHeaderClearsExplicitHeight() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+        #expect(made.pager.currentHeaderHeight == 200)
+        #expect(made.pager.stickyState == .expanded)
+
+        made.pager.headerView = nil
+        made.pager.view.layoutIfNeeded()
+
+        #expect(made.pager.headerView == nil)
+        #expect(made.pager.currentHeaderHeight == 0)
+        #expect(made.pager.stickyState == .collapsed)
+        #expect(close(made.pager.outerScrollView.contentOffset.y, 0))
+    }
+
+    @Test("initializing with nil header and explicit height still resolves to zero")
+    func nilHeaderWithExplicitHeightResolvesToZero() {
+        let made = makePager(header: nil, headerHeight: 200)
+        load(made.pager)
+
+        #expect(made.pager.currentHeaderHeight == 0)
+        #expect(made.pager.stickyState == .collapsed)
+    }
+
+    @Test("a headerless pager leaves vertical pans and bounce to the scrollable page")
+    func headerlessPagerLeavesVerticalPanToPage() {
+        let made = makePager(header: nil, headerHeight: nil)
+        load(made.pager)
+        let page = made.pages[0]
+
+        #expect(page.tableView.gestureRecognizerShouldBegin(page.tableView.panGestureRecognizer))
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: 40)) == false)
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: -40)) == false)
+    }
+
+    @Test("a collapsed non-scrolling page lets the outer scroll view bounce vertically")
+    func collapsedShortPageAllowsOuterBounce() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+        let page = made.pages[0]
+        page.tableView.contentSize = CGSize(width: 390, height: 100)
+        made.pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 200), animated: false)
+
+        #expect(made.pager.stickyState == .collapsed)
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: -40)) == true)
+    }
+
+    @Test("a cancelled horizontal swipe clears tab bar transition tracking")
+    func cancelledSwipeClearsTabBarTracking() throws {
+        let bar = UnderlineTabBarView(titles: ["Feed", "Grid", "About"])
+        let pages = [
+            ContractListPage(title: "Feed"),
+            ContractListPage(title: "Grid"),
+            ContractListPage(title: "About"),
+        ]
+        let pager = SlidePagerViewController(
+            header: UIView(), headerHeight: 200, tabBar: bar, pages: pages
+        )
+        load(pager)
+
+        let pageController = try #require(pager.children.compactMap { $0 as? UIPageViewController }.first)
+        // Simulate an interactive swipe that moved 30% toward tab 1 and cancelled back to tab 0.
+        bar.setTransitionProgress(from: 0, to: 1, progress: 0.3)
+        pager.pageViewController(
+            pageController,
+            didFinishAnimating: true,
+            previousViewControllers: [pages[0]],
+            transitionCompleted: false
+        )
+
+        // If tracking state was cleared, changing distribution repositions the underline cleanly.
+        bar.distribution = .fillEqually
+        bar.layoutIfNeeded()
+        let firstButtonMidX = bar.buttons[0].convert(CGPoint(x: bar.buttons[0].bounds.midX, y: 0), to: bar).x
+        let underline = try #require(findUnderline(in: bar))
+        #expect(close(underline.frame.midX, firstButtonMidX, epsilon: 1.0))
+    }
+
+    private func findUnderline(in view: UIView) -> UIView? {
+        if abs(view.bounds.height - 3) < 0.5, view.bounds.width > 0, !(view is UIScrollView) {
+            return view
+        }
+        for subview in view.subviews {
+            if let found = findUnderline(in: subview) { return found }
+        }
+        return nil
     }
 }

@@ -91,4 +91,27 @@ struct PagingIndicatorTrackerTests {
         #expect(to == 1)
         #expect(abs(progress - 0.05) < 0.001)
     }
+
+    @Test func `cancelled swipe returning to rest reports cancelled once`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+        _ = move(&tracker, offset: resting + width * 0.3, selected: 0, fingerDown: true)
+        _ = move(&tracker, offset: resting + width * 0.0005, selected: 0)
+
+        let settled = move(&tracker, offset: resting, selected: 0, interacting: false)
+        #expect(settled == .cancelled)
+
+        // A later idle sample is a normal resting sample, not another cancel.
+        let idle = move(&tracker, offset: resting, selected: 0, interacting: false)
+        #expect(idle == .resting)
+    }
+
+    @Test func `resting a full page away before recenter stays resting`() {
+        var tracker = PagingIndicatorTracker()
+        _ = move(&tracker, offset: resting, selected: 0, interacting: false)
+        _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
+
+        let settled = move(&tracker, offset: resting + width, selected: 0, interacting: false)
+        #expect(settled == .resting)
+    }
 }

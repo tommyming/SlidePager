@@ -226,10 +226,10 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     override public func layoutSubviews() {
         super.layoutSubviews()
         guard !isAnimatingSelection, !isTrackingTransition, bounds.width > 0 else { return }
-        // The stack often finishes measuring tabs after this pass. Ask for one
-        // more layout so the indicator is visible at the initial selection
-        // instead of staying at zero until the next interaction.
+        // Ensure the scroll view and stack view finish laying out buttons
+        // before measuring the indicator's target frame.
         scrollView.layoutIfNeeded()
+        stackView.layoutIfNeeded()
         guard buttons.indices.contains(selectedIndex) else { return }
         let frame = underlineFrame(for: selectedIndex)
         guard frame.width > 0 else { return }
@@ -249,6 +249,8 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             scrollView.isScrollEnabled = false
             scrollView.contentOffset = .zero
         }
+        stackView.setNeedsLayout()
+        scrollView.setNeedsLayout()
         setNeedsLayout()
     }
 

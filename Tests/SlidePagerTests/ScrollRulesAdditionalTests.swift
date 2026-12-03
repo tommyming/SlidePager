@@ -115,6 +115,19 @@ struct ScrollRulesAdditionalTests {
         ))
     }
 
+    @Test("a headerless pager always lets the page pan begin")
+    func headerlessPagePanAlwaysBegins() {
+        #expect(ScrollRules.pagePanShouldBegin(
+            headerVisible: false, velocity: CGPoint(x: 0, y: 60), pageOffsetY: 0, pageTopY: 0, hasHeader: false
+        ))
+        #expect(ScrollRules.pagePanShouldBegin(
+            headerVisible: false, velocity: CGPoint(x: 0, y: -60), pageOffsetY: 0, pageTopY: 0, hasHeader: false
+        ))
+        #expect(ScrollRules.pagePanShouldBegin(
+            headerVisible: false, velocity: .zero, pageOffsetY: 0, pageTopY: 0, hasHeader: false
+        ))
+    }
+
     @Test("at-top uses the epsilon tolerance")
     func atTopTolerance() {
         // 0.3 past the top still counts as "at top", so the pull-down yields.

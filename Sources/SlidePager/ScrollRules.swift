@@ -54,8 +54,10 @@ enum ScrollRules {
         headerVisible: Bool,
         velocity: CGPoint,
         pageOffsetY: CGFloat,
-        pageTopY: CGFloat
+        pageTopY: CGFloat,
+        hasHeader: Bool = true
     ) -> Bool {
+        guard hasHeader else { return true }
         if headerVisible && !isPredominantlyHorizontal(velocity) {
             return false
         }
