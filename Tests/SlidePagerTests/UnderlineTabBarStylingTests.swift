@@ -136,6 +136,7 @@ struct UnderlineTabBarStylingTests {
         let bar = makeLaidOutBar()
         let scroller = bar.subviews.compactMap { $0 as? UIScrollView }.first
         #expect(scroller?.isScrollEnabled == true)
+        #expect(scroller?.scrollsToTop == false)
 
         bar.distribution = .fillEqually
         bar.layoutIfNeeded()
@@ -144,6 +145,20 @@ struct UnderlineTabBarStylingTests {
         bar.distribution = .leading
         bar.layoutIfNeeded()
         #expect(scroller?.isScrollEnabled == true)
+    }
+
+    @Test("in RTL layout the first tab sits to the right of the second tab")
+    func rtlTabOrdering() throws {
+        let bar = UnderlineTabBarView(titles: ["One", "Two", "Three"])
+        bar.semanticContentAttribute = .forceRightToLeft
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: bar.preferredHeight)
+        bar.layoutIfNeeded()
+
+        let firstMidX = try #require(underlineView(in: bar)).frame.midX
+        bar.setSelectedIndex(1, animated: false)
+        let secondMidX = try #require(underlineView(in: bar)).frame.midX
+
+        #expect(firstMidX > secondMidX)
     }
 
     // MARK: - Accessibility & sizing

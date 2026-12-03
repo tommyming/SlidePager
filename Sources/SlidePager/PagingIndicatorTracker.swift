@@ -36,7 +36,8 @@ struct PagingIndicatorTracker: Equatable {
         interacting: Bool,
         fingerDown: Bool,
         selectedIndex: Int,
-        pageCount: Int
+        pageCount: Int,
+        isRightToLeft: Bool = false
     ) -> Result {
         guard width > 1, pageCount > 0 else { return .unchanged }
         if !interacting {
@@ -80,7 +81,7 @@ struct PagingIndicatorTracker: Equatable {
         lastProgress = progress
         guard abs(progress) > 0.001 else { return .unchanged }
         let from = originIndex ?? selectedIndex
-        let forward = progress > 0
+        let forward = isRightToLeft ? (progress < 0) : (progress > 0)
         let to = forward ? min(pageCount - 1, from + 1) : max(0, from - 1)
         guard to != from, pagesContain(from, to, pageCount: pageCount) else { return .unchanged }
         didFollowInGesture = true

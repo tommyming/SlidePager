@@ -20,6 +20,7 @@ final class StickyScrollView: UIScrollView, UIGestureRecognizerDelegate {
         super.init(frame: frame)
         showsVerticalScrollIndicator = false
         showsHorizontalScrollIndicator = false
+        scrollsToTop = false
         contentInsetAdjustmentBehavior = .never
         alwaysBounceVertical = true
         isDirectionalLockEnabled = true
@@ -54,7 +55,12 @@ final class StickyScrollView: UIScrollView, UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         guard gestureRecognizer === panGestureRecognizer else { return false }
-        return otherGestureRecognizer is UIPanGestureRecognizer
+        guard otherGestureRecognizer is UIPanGestureRecognizer else { return false }
+        if otherGestureRecognizer is UIScreenEdgePanGestureRecognizer { return false }
+        if let otherView = otherGestureRecognizer.view {
+            return otherView.isDescendant(of: self)
+        }
+        return true
     }
 
     func gestureRecognizer(
@@ -105,7 +111,12 @@ final class HeaderCollapsePan: UIPanGestureRecognizer, UIGestureRecognizerDelega
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        true
+        if otherGestureRecognizer is UIScreenEdgePanGestureRecognizer { return false }
+        if let sticky = StickyPanBypass.enclosingStickyScrollView(of: view),
+           let otherView = otherGestureRecognizer.view {
+            return otherView.isDescendant(of: sticky)
+        }
+        return true
     }
 
     func cancelForPaging() {
@@ -132,8 +143,9 @@ final class PanBeginPolicy: NSObject {
 
 enum StickyPanBypass {
     static let collapsePanName = "SlidePager.headerCollapse"
-    @MainActor private static var failureHookInstalled = false
+    @MainActor private static var hookedFailureClasses = Set<ObjectIdentifier>()
     @MainActor private static var hookedShouldBegin = Set<ObjectIdentifier>()
+    @MainActor private static var inspectedShouldBegin = Set<ObjectIdentifier>()
     // Address is the associated-object key. The stored 0 is never written.
     // The gesture hook reads it synchronously, so it cannot hop to the main actor.
     nonisolated(unsafe) private static var policyKey: UInt8 = 0
@@ -142,9 +154,8 @@ enum StickyPanBypass {
 
     @MainActor
     static func install(for pan: UIPanGestureRecognizer) {
-        guard !failureHookInstalled else { return }
-        failureHookInstalled = true
         let cls: AnyClass = type(of: pan)
+        guard hookedFailureClasses.insert(ObjectIdentifier(cls)).inserted else { return }
         hookFailure(cls, NSSelectorFromString("shouldRequireFailureOfGestureRecognizer:"))
         hookFailure(cls, NSSelectorFromString("shouldBeRequiredToFailByGestureRecognizer:"))
     }
@@ -160,7 +171,24 @@ enum StickyPanBypass {
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC
         )
         hookShouldBegin(UIScrollView.self)
-        hookShouldBeginIfOverridden(type(of: scrollView))
+        hookShouldBeginHierarchy(startingAt: type(of: scrollView))
+    }
+
+    /// Removes any pan-begin policy associated with `scrollView` so removed
+    /// pages do not stay bound to this pager if reused elsewhere.
+    @MainActor
+    static func clearPolicy(on scrollView: UIScrollView) {
+        objc_setAssociatedObject(scrollView, &policyKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    @MainActor
+    static func enclosingStickyScrollView(of view: UIView?) -> StickyScrollView? {
+        var current = view
+        while let candidate = current {
+            if let sticky = candidate as? StickyScrollView { return sticky }
+            current = candidate.superview
+        }
+        return nil
     }
 
     @MainActor
@@ -170,10 +198,22 @@ enum StickyPanBypass {
         replaceShouldBegin(method, selector: sel, owner: ObjectIdentifier(cls))
     }
 
-    /// Hooks `cls` only when it implements `gestureRecognizerShouldBegin` itself.
-    /// Inherited implementations are already covered by the `UIScrollView` hook.
+    /// Walks the superclass chain up to (but not including) `UIScrollView` and
+    /// hooks every class that directly overrides `gestureRecognizerShouldBegin`.
     @MainActor
-    private static func hookShouldBeginIfOverridden(_ cls: AnyClass) {
+    private static func hookShouldBeginHierarchy(startingAt leaf: AnyClass) {
+        var current: AnyClass? = leaf
+        while let cls = current, cls != UIScrollView.self {
+            let id = ObjectIdentifier(cls)
+            if inspectedShouldBegin.insert(id).inserted {
+                hookShouldBeginIfDirectlyImplemented(cls)
+            }
+            current = class_getSuperclass(cls)
+        }
+    }
+
+    @MainActor
+    private static func hookShouldBeginIfDirectlyImplemented(_ cls: AnyClass) {
         var count: UInt32 = 0
         guard let methods = class_copyMethodList(cls, &count) else { return }
         defer { free(methods) }
@@ -212,17 +252,34 @@ enum StickyPanBypass {
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
-    /// `true` when one recognizer is the outer sticky pan and the other is a
-    /// pan, so neither should be required to fail before the header can move.
+    /// `true` when one recognizer is the outer sticky pan (or its collapse pan)
+    /// and the other is a descendant pan within the same `StickyScrollView`, so
+    /// neither should be required to fail before the header can move.
     private static func shouldYield(_ a: UIGestureRecognizer, _ b: UIGestureRecognizer) -> Bool {
         // Gesture hooks run synchronously on the main thread.
         MainActor.assumeIsolated {
-            if a.name == collapsePanName || b.name == collapsePanName { return true }
-            let aOuter = a.view is StickyScrollView
-            let bOuter = b.view is StickyScrollView
-            guard aOuter != bOuter else { return false }
-            let inner = aOuter ? b : a
-            return inner is UIPanGestureRecognizer
+            if a is UIScreenEdgePanGestureRecognizer || b is UIScreenEdgePanGestureRecognizer {
+                return false
+            }
+            if a.name == collapsePanName || b.name == collapsePanName {
+                let collapse = a.name == collapsePanName ? a : b
+                let other = a.name == collapsePanName ? b : a
+                if let sticky = enclosingStickyScrollView(of: collapse.view),
+                   let otherView = other.view {
+                    return otherView.isDescendant(of: sticky)
+                }
+                return true
+            }
+            let aOuter = a.view as? StickyScrollView
+            let bOuter = b.view as? StickyScrollView
+            guard (aOuter != nil) != (bOuter != nil) else { return false }
+            let outer = aOuter ?? bOuter!
+            let inner = aOuter != nil ? b : a
+            guard inner is UIPanGestureRecognizer else { return false }
+            if let innerView = inner.view {
+                return innerView.isDescendant(of: outer)
+            }
+            return true
         }
     }
 }

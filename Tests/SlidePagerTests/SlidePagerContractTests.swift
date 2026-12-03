@@ -40,6 +40,54 @@ private final class ContractStaticPage: UIViewController, SlidePagerPage {
     var pageScrollView: UIScrollView? { nil }
 }
 
+/// A page whose scroll view is created lazily after it is already current.
+@MainActor
+private final class LazyScrollPage: UIViewController, SlidePagerPage {
+    private var installedTableView: UITableView?
+    var pageScrollView: UIScrollView? { installedTableView }
+
+    func installScrollView() -> UITableView {
+        let table = UITableView()
+        table.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(table)
+        NSLayoutConstraint.activate([
+            table.topAnchor.constraint(equalTo: view.topAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        table.contentSize = CGSize(width: 390, height: 4000)
+        installedTableView = table
+        return table
+    }
+}
+
+/// Table view subclass whose `isTracking` can be toggled in headless tests to
+/// exercise Invariant 2 (outer pinning while a tracked page is scrolled).
+private final class TrackingOverrideTableView: UITableView {
+    var forcedTracking = false
+    override var isTracking: Bool { forcedTracking || super.isTracking }
+}
+
+@MainActor
+private final class TrackingOverridePage: UIViewController, SlidePagerPage {
+    let tableView = TrackingOverrideTableView()
+    var pageScrollView: UIScrollView? { tableView }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tableView)
+        NSLayoutConstraint.activate([
+            tableView.topAnchor.constraint(equalTo: view.topAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        tableView.contentSize = CGSize(width: 390, height: 4000)
+    }
+}
+
 /// Records every call the container makes to its tab bar.
 @MainActor
 private final class RecordingTabBar: UIView, SlidePagerTabBar {
@@ -580,5 +628,146 @@ struct SlidePagerContractTests {
             if let found = findUnderline(in: subview) { return found }
         }
         return nil
+    }
+
+    // MARK: - Coasting, invariants, lazy pages, policy cleanup, scrollsToTop
+
+    @Test("programmatic sticky and header mutations stop active coasting")
+    func programmaticMutationsStopCoasting() {
+        let made = makePager()
+        load(made.pager)
+
+        made.pager.startCoast(fingerVelocity: -500)
+        #expect(made.pager.isCoasting)
+        made.pager.stickyState = .collapsed
+        #expect(!made.pager.isCoasting)
+
+        made.pager.startCoast(fingerVelocity: 500)
+        #expect(made.pager.isCoasting)
+        made.pager.updateHeaderHeight(140, animated: false)
+        #expect(!made.pager.isCoasting)
+
+        made.pager.startCoast(fingerVelocity: 500)
+        #expect(made.pager.isCoasting)
+        made.pager.headerView = UIView()
+        #expect(!made.pager.isCoasting)
+    }
+
+    @Test("an interactive horizontal swipe stops coasting and restores page bounces")
+    func interactiveSwipeRestoresBouncesAndStopsCoast() throws {
+        let made = makePager()
+        load(made.pager)
+        let page = made.pages[0]
+        #expect(page.tableView.bounces)
+
+        made.pager.suspendPageBounces()
+        made.pager.startCoast(fingerVelocity: -500)
+        #expect(!page.tableView.bounces)
+        #expect(made.pager.isCoasting)
+
+        let pageController = try #require(made.pager.children.compactMap { $0 as? UIPageViewController }.first)
+        made.pager.pageViewController(pageController, willTransitionTo: [made.pages[1]])
+
+        #expect(!made.pager.isCoasting)
+        #expect(page.tableView.bounces)
+    }
+
+    @Test("a lazily created pageScrollView is observed and synced without switching pages")
+    func lazyPageScrollViewIsObservedAndSynced() {
+        let lazyPage = LazyScrollPage()
+        lazyPage.title = "Lazy"
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: UnderlineTabBarView(titles: ["Lazy"]),
+            pages: [lazyPage]
+        )
+        load(pager)
+        #expect(pager.outerScrollView.scrollsToTop)
+
+        pager.stickyState = .collapsed
+        let table = lazyPage.installScrollView()
+        table.contentOffset = CGPoint(x: 0, y: 200)
+
+        pager.stickyState = .expanded
+
+        #expect(pager.stickyState == .expanded)
+        #expect(close(pager.outerScrollView.contentOffset.y, 0))
+        #expect(close(table.contentOffset.y, 0))
+        #expect(!pager.outerScrollView.scrollsToTop)
+    }
+
+    @Test("invariant 2 pinning outerScrollView reports collapsed stickyState immediately")
+    func invariant2UpdatesStickyStateImmediately() {
+        let page = TrackingOverridePage()
+        page.title = "Tracked"
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: RecordingTabBar(),
+            pages: [page]
+        )
+        load(pager)
+        let recorder = ContractRecorder()
+        pager.delegate = recorder
+
+        pager.stickyState = .collapsed
+        page.tableView.contentOffset = CGPoint(x: 0, y: 120)
+        page.tableView.forcedTracking = true
+
+        // Pull outerScrollView below sticky while the page is actively tracked
+        // below its top; Invariant 2 must pin outer back to 200 and keep state collapsed.
+        pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
+
+        #expect(close(pager.outerScrollView.contentOffset.y, 200))
+        #expect(pager.stickyState == .collapsed)
+        #expect(recorder.states.last == .collapsed)
+    }
+
+    @Test("replacing pages clears the pan policy from removed pages")
+    func replacingPagesClearsRemovedPagePolicy() {
+        let made = makePager()
+        load(made.pager)
+        let removedPage = made.pages[0]
+        #expect(!removedPage.tableView.gestureRecognizerShouldBegin(removedPage.tableView.panGestureRecognizer))
+
+        made.pager.pages = [ContractListPage(title: "Fresh")]
+
+        #expect(removedPage.tableView.gestureRecognizerShouldBegin(removedPage.tableView.panGestureRecognizer))
+    }
+
+    @Test("only one visible scroll view enables scrollsToTop at a time")
+    func scrollsToTopCoordination() throws {
+        let bar = UnderlineTabBarView(titles: ["List", "Static"])
+        let listPage = ContractListPage(title: "List")
+        let staticPage = ContractStaticPage()
+        staticPage.title = "Static"
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: bar,
+            pages: [listPage, staticPage]
+        )
+        load(pager)
+
+        let pageController = try #require(pager.children.compactMap { $0 as? UIPageViewController }.first)
+        let pagingScroll = try #require(pageController.view.subviews.compactMap { $0 as? UIScrollView }.first)
+        let tabScroll = try #require(bar.subviews.compactMap { $0 as? UIScrollView }.first)
+
+        // Scrollable page: only the page's tableView has scrollsToTop enabled.
+        #expect(!pager.outerScrollView.scrollsToTop)
+        #expect(!pagingScroll.scrollsToTop)
+        #expect(!tabScroll.scrollsToTop)
+        #expect(listPage.tableView.scrollsToTop)
+
+        // Static page: outerScrollView takes scrollsToTop so status-bar tap expands the header.
+        pager.selectPage(at: 1, animated: false)
+        #expect(pager.outerScrollView.scrollsToTop)
+        #expect(!pagingScroll.scrollsToTop)
+        #expect(!tabScroll.scrollsToTop)
+
+        // Back to scrollable page: outerScrollView yields scrollsToTop again.
+        pager.selectPage(at: 0, animated: false)
+        #expect(!pager.outerScrollView.scrollsToTop)
     }
 }

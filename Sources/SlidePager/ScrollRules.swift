@@ -22,6 +22,29 @@ enum ScrollRules {
     /// Flicks slower than this (points per second) do not coast.
     static let minimumCoastSpeed: CGFloat = 50
 
+    /// Maximum gap (seconds) between consecutive deceleration KVO samples.
+    /// Anything older belongs to a previous gesture and must not seed a coast.
+    static let maximumDecelSampleGap: CGFloat = 0.1
+
+    /// Upper bound (points per second) on velocity derived from KVO deceleration
+    /// samples so tiny frame deltas cannot launch an extreme coast.
+    static let maximumDerivedCoastSpeed: CGFloat = 6000
+
+    /// Finger-down velocity (points per second) derived from two consecutive
+    /// page-deceleration samples, or `nil` if the gap is stale/too small or
+    /// slower than `minimumCoastSpeed`.
+    static func derivedCoastVelocity(
+        previousOffsetY: CGFloat,
+        currentOffsetY: CGFloat,
+        deltaTime: CGFloat
+    ) -> CGFloat? {
+        guard deltaTime > 0.001, deltaTime <= maximumDecelSampleGap else { return nil }
+        // Offset falling means the finger was moving down.
+        let fingerVelocity = -(currentOffsetY - previousOffsetY) / deltaTime
+        guard fingerVelocity >= minimumCoastSpeed else { return nil }
+        return min(fingerVelocity, maximumDerivedCoastSpeed)
+    }
+
     /// Distance a finger-direction velocity coasts in `time` seconds.
     ///
     /// Matches `UIScrollView`: speed is multiplied by `decelerationRate` every
@@ -188,5 +211,20 @@ enum ScrollRules {
     ) -> Bool {
         let pageBelowTop = pageOffsetY > pageTopOffsetY + epsilon
         return pageBelowTop && abs(outerOffsetY - maxStickyOffset) > epsilon
+    }
+
+    /// Target page offset when an outer drag overscrolls past `maxStickyOffset`.
+    /// Advances incrementally from the page's current offset so repeated frames
+    /// after re-pinning the outer scroll view never pull the page back toward top.
+    static func redirectedPageOffset(
+        outerOffsetY: CGFloat,
+        maxStickyOffset: CGFloat,
+        pageOffsetY: CGFloat,
+        pageTopY: CGFloat,
+        pageMaxY: CGFloat
+    ) -> CGFloat? {
+        let delta = outerOffsetY - maxStickyOffset
+        guard delta > epsilon, pageMaxY > pageTopY + epsilon else { return nil }
+        return min(pageMaxY, max(pageTopY, pageOffsetY) + delta)
     }
 }

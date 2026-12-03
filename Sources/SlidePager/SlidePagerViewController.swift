@@ -148,13 +148,14 @@ open class SlidePagerViewController: UIViewController {
     private var handoffDriving = false
     private var handoffDidDrive = false
     private var isApplyingHandoff = false
-    private var isCoasting = false
+    private(set) var isCoasting = false
     private var coastExtraFingerDown: CGFloat = 0
     private var coastVelocity: CGFloat = 0
     private var coastStartTime: CFTimeInterval = 0
     private var coastLink: CADisplayLink?
     private var lastCoastOuterY: CGFloat = 0
     private var lastCoastPageY: CGFloat = 0
+    private weak var lastDecelScrollView: UIScrollView?
     private var lastDecelOffsetY: CGFloat?
     private var lastDecelTime: CFTimeInterval?
     private lazy var coastBox: CoastBox = {
@@ -236,9 +237,19 @@ open class SlidePagerViewController: UIViewController {
 
     deinit {
         // UIKit releases this controller on the main thread. The display link
-        // is not Sendable, so deinit cannot touch it without that assumption.
+        // and scroll views are not Sendable, so deinit cannot touch them without
+        // that assumption.
         MainActor.assumeIsolated {
             coastLink?.invalidate()
+            for observation in pageObservations {
+                if let scrollView = observation.scrollView {
+                    StickyPanBypass.clearPolicy(on: scrollView)
+                    scrollView.panGestureRecognizer.removeTarget(
+                        self,
+                        action: #selector(pagePanStateChanged(_:))
+                    )
+                }
+            }
         }
     }
 
@@ -313,6 +324,7 @@ open class SlidePagerViewController: UIViewController {
     public func updateHeaderHeight(_ height: CGFloat?, animated: Bool) {
         explicitHeaderHeight = height
         guard isViewLoaded, pageHostView.superview != nil, view.bounds.width > 0 else { return }
+        stopCoast()
         if animated {
             UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
                 self.applyStickyGeometry(preservingCollapse: true)
@@ -331,6 +343,7 @@ open class SlidePagerViewController: UIViewController {
     private func configurePages(_ newPages: [UIViewController]) {
         precondition(!newPages.isEmpty, "SlidePagerViewController requires at least one page")
         if pagesAreIdentical(_pages, newPages) { return }
+        let previousPages = _pages
         _pages = newPages
         let index = pages.indices.contains(_selectedIndex) ? _selectedIndex : newPages.count - 1
         guard isViewLoaded, pageHostView.superview != nil else {
@@ -342,11 +355,13 @@ open class SlidePagerViewController: UIViewController {
         isAnimatingPageTransition = false
         queuedTransition = nil
         stopCoast()
+        resetDecelTracking()
+        collapseDrag = nil
         _tabBar.reloadTabs(titles: tabTitles(for: newPages))
         let page = newPages[index]
         let displayed = pageViewController.viewControllers?.first
         pageViewController.setViewControllers([page], direction: .forward, animated: false)
-        pageObservations.removeAll()
+        detachAllPageObservers(previousPages: previousPages)
         let indexChanged = index != _selectedIndex
         settleCurrentPage(to: index, animated: false, notify: indexChanged)
         if !indexChanged {
@@ -388,6 +403,7 @@ open class SlidePagerViewController: UIViewController {
     }
 
     private func applyStickyOffset(for state: StickyState) {
+        stopCoast()
         let target: CGFloat
         switch state {
         case .expanded:
@@ -408,6 +424,7 @@ open class SlidePagerViewController: UIViewController {
         guard _headerView !== header else { return }
         _headerView = header
         guard headerContainer.superview != nil else { return }
+        stopCoast()
         installHeaderView()
         applyStickyGeometry(preservingCollapse: true)
         enforceScrollInvariants()
@@ -572,6 +589,8 @@ open class SlidePagerViewController: UIViewController {
         switch pan.state {
         case .began:
             stopCoast(endingPan: false)
+            resetDecelTracking()
+            collapseDrag = nil
             // The previous gesture may have suspended bouncing and marked a
             // handoff. This gesture starts clean; it sets those again only if
             // it actually drives the header.
@@ -665,7 +684,7 @@ open class SlidePagerViewController: UIViewController {
         return true
     }
 
-    private func suspendPageBounces() {
+    func suspendPageBounces() {
         guard suspendedPageBounces == nil, let page = currentPageScrollView else { return }
         suspendedPageBounces = (page, page.bounces)
         page.bounces = false
@@ -677,6 +696,7 @@ open class SlidePagerViewController: UIViewController {
         isCoasting = false
         coastExtraFingerDown = 0
         collapsePanOrigin = nil
+        collapseDrag = nil
     }
 
     private func restorePageBounces() {
@@ -688,10 +708,17 @@ open class SlidePagerViewController: UIViewController {
 
     /// Continues a header drag after the finger lifts, with the same decay
     /// `UIScrollView` uses. Positive velocity moves the finger down (header opens).
-    private func startCoast(fingerVelocity: CGFloat) {
-        guard abs(fingerVelocity) >= ScrollRules.minimumCoastSpeed, collapsePanOrigin != nil else {
+    func startCoast(fingerVelocity: CGFloat) {
+        guard abs(fingerVelocity) >= ScrollRules.minimumCoastSpeed else {
             endCollapsePan()
             return
+        }
+        if collapsePanOrigin == nil {
+            collapsePanOrigin = (
+                outerY: outerScrollView.contentOffset.y,
+                pageY: currentPageScrollView?.contentOffset.y ?? 0,
+                translationY: 0
+            )
         }
         stopCoast(endingPan: false)
         handoffDriving = true
@@ -747,29 +774,47 @@ open class SlidePagerViewController: UIViewController {
         }
     }
 
+    private func resetDecelTracking() {
+        lastDecelScrollView = nil
+        lastDecelOffsetY = nil
+        lastDecelTime = nil
+    }
+
     /// A page flick that reaches the top keeps going, opening the header.
     private func continueHeaderCoastIfPageReachedTop(_ page: UIScrollView) {
-        guard maxStickyOffset > ScrollRules.epsilon else { return }
-        guard !isCoasting, !handoffDriving, page.isDecelerating else { return }
-        let top = topRestingOffset(of: page)
-        guard page.contentOffset.y <= top + ScrollRules.epsilon else {
-            lastDecelOffsetY = page.contentOffset.y
-            lastDecelTime = CACurrentMediaTime()
+        guard page.isDecelerating else {
+            if lastDecelScrollView === page {
+                resetDecelTracking()
+            }
             return
         }
-        guard outerScrollView.contentOffset.y >= maxStickyOffset - ScrollRules.epsilon else { return }
+        guard maxStickyOffset > ScrollRules.epsilon else { return }
+        guard !isCoasting, !handoffDriving else { return }
+        if lastDecelScrollView !== page {
+            resetDecelTracking()
+            lastDecelScrollView = page
+        }
+        let top = topRestingOffset(of: page)
         let now = CACurrentMediaTime()
-        guard let lastOffset = lastDecelOffsetY, let lastTime = lastDecelTime, now - lastTime > 0.001 else {
+        guard page.contentOffset.y <= top + ScrollRules.epsilon else {
             lastDecelOffsetY = page.contentOffset.y
             lastDecelTime = now
             return
         }
-        let offsetVelocity = (page.contentOffset.y - lastOffset) / (now - lastTime)
+        guard outerScrollView.contentOffset.y >= maxStickyOffset - ScrollRules.epsilon else { return }
+        guard let lastOffset = lastDecelOffsetY, let lastTime = lastDecelTime else {
+            lastDecelOffsetY = page.contentOffset.y
+            lastDecelTime = now
+            return
+        }
         lastDecelOffsetY = page.contentOffset.y
         lastDecelTime = now
-        // Offset falling means the finger was moving down.
-        let fingerVelocity = -offsetVelocity
-        guard fingerVelocity >= ScrollRules.minimumCoastSpeed else { return }
+        guard let fingerVelocity = ScrollRules.derivedCoastVelocity(
+            previousOffsetY: lastOffset,
+            currentOffsetY: page.contentOffset.y,
+            deltaTime: CGFloat(now - lastTime)
+        ) else { return }
+        resetDecelTracking()
         isCoasting = true
         page.setContentOffset(CGPoint(x: page.contentOffset.x, y: top), animated: false)
         collapsePanOrigin = (outerY: maxStickyOffset, pageY: top, translationY: collapsePan.translation(in: view).y)
@@ -1011,7 +1056,13 @@ open class SlidePagerViewController: UIViewController {
         let changed = index != _selectedIndex
         _selectedIndex = index
         pendingPageOvershoot = nil
+        if changed {
+            restorePageBounces()
+            resetDecelTracking()
+            collapseDrag = nil
+        }
         attachObserversIfPossible(for: pages[index])
+        updateOuterScrollsToTop()
         if notify, changed {
             _tabBar.setSelectedIndex(index, animated: animated)
             delegate?.slidePager(self, didTransitionToPageAt: index)
@@ -1019,6 +1070,13 @@ open class SlidePagerViewController: UIViewController {
         // Sync the incoming page to the effective collapse amount so the
         // header/tabs never jump on a page switch.
         enforceScrollInvariants()
+    }
+
+    private func updateOuterScrollsToTop() {
+        // UIKit disables status-bar scroll-to-top when more than one visible
+        // scroll view has `scrollsToTop == true`. Keep the outer scroll view
+        // enabled only on pages that have no scroll view of their own.
+        outerScrollView.scrollsToTop = (currentPageScrollView == nil)
     }
 
     // MARK: - Scroll coordination
@@ -1050,7 +1108,41 @@ open class SlidePagerViewController: UIViewController {
         // not delay touches. A later drag is this scroll view's own pan. Leaving
         // the delay on makes the content jump to the finger when the pan begins.
         scrollView.delaysContentTouches = false
+        scrollView.panGestureRecognizer.addTarget(self, action: #selector(pagePanStateChanged(_:)))
         installPagePanRelay(on: scrollView)
+    }
+
+    private func detachAllPageObservers(previousPages: [UIViewController]) {
+        var scrollViews: [UIScrollView] = pageObservations.compactMap(\.scrollView)
+        for page in previousPages where page.isViewLoaded {
+            if let scrollView = (page as? SlidePagerPage)?.pageScrollView,
+               !scrollViews.contains(where: { $0 === scrollView }) {
+                scrollViews.append(scrollView)
+            }
+        }
+        for scrollView in scrollViews {
+            StickyPanBypass.clearPolicy(on: scrollView)
+            scrollView.panGestureRecognizer.removeTarget(self, action: #selector(pagePanStateChanged(_:)))
+        }
+        pageObservations.removeAll()
+    }
+
+    @objc private func pagePanStateChanged(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            if collapseDrag?.scrollView === pan.view {
+                collapseDrag = nil
+            }
+            if lastDecelScrollView === pan.view {
+                resetDecelTracking()
+            }
+        case .ended, .cancelled, .failed:
+            if collapseDrag?.scrollView === pan.view {
+                collapseDrag = nil
+            }
+        default:
+            break
+        }
     }
 
     private func pageScrollViewDidChange(_ scrollView: UIScrollView, oldOffset: CGPoint?) {
@@ -1093,8 +1185,12 @@ open class SlidePagerViewController: UIViewController {
             )
             return
         }
+        if let current = currentPageScrollView {
+            attachObservers(for: current)
+        }
+        updateOuterScrollsToTop()
         let maxSticky = maxStickyOffset
-        let outerY = outerScrollView.contentOffset.y
+        var outerY = outerScrollView.contentOffset.y
 
         // Invariant 1: while the header is visible, every mounted page sits at
         // its top resting offset — the outer scroll view owns vertical pans.
@@ -1125,6 +1221,7 @@ open class SlidePagerViewController: UIViewController {
                 maxStickyOffset: maxSticky
             ) {
                 pin(outerScrollView, toY: maxSticky)
+                outerY = maxSticky
             }
         }
 
@@ -1192,6 +1289,7 @@ extension SlidePagerViewController: UIPageViewControllerDataSource, UIPageViewCo
         pendingTransitionIndex = nil
         isAnimatingPageTransition = false
         queuedTransition = nil
+        stopCoast()
         // Observing and syncing the incoming page during the interactive swipe
         // keeps it aligned to the effective collapse amount mid-gesture.
         for page in pendingViewControllers {
@@ -1256,7 +1354,8 @@ extension SlidePagerViewController {
             interacting: interacting,
             fingerDown: scrollView.isTracking || scrollView.isDragging,
             selectedIndex: selectedIndex,
-            pageCount: pages.count
+            pageCount: pages.count,
+            isRightToLeft: scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
         ) {
         case .resting:
             syncSelectionFromVisiblePage()
@@ -1306,6 +1405,8 @@ extension SlidePagerViewController: UIScrollViewDelegate {
     public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         guard scrollView === outerScrollView else { return }
         stopCoast()
+        resetDecelTracking()
+        collapseDrag = nil
         // A handoff from an earlier gesture must not cancel this one's
         // deceleration. Keep the flag when this same gesture is already driving.
         if collapsePan.state != .began && collapsePan.state != .changed {
@@ -1395,17 +1496,19 @@ extension SlidePagerViewController: UIScrollViewDelegate {
         let maxSticky = maxStickyOffset
         let y = outerScrollView.contentOffset.y
         guard y > maxSticky + ScrollRules.epsilon else { return }
-        guard let page = currentPageScrollView, !page.isTracking, !page.isDragging else { return }
+        guard let page = currentPageScrollView, page.isScrollEnabled, !page.isTracking, !page.isDragging else { return }
         let top = topRestingOffset(of: page)
-        let maxPage = max(
-            top,
-            page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom
-        )
-        guard maxPage > top + ScrollRules.epsilon else { return }
-        let excess = min(y - maxSticky, maxPage - top)
+        let maxPage = maxPageOffset(of: page)
+        guard let targetPageY = ScrollRules.redirectedPageOffset(
+            outerOffsetY: y,
+            maxStickyOffset: maxSticky,
+            pageOffsetY: page.contentOffset.y,
+            pageTopY: top,
+            pageMaxY: maxPage
+        ) else { return }
         isRedirectingOverscroll = true
         pin(outerScrollView, toY: maxSticky)
-        pin(page, toY: top + excess)
+        pin(page, toY: targetPageY)
         isRedirectingOverscroll = false
     }
 }
@@ -1420,8 +1523,10 @@ extension SlidePagerViewController {
         installPagingPanRelay()
         observePagingScroll()
         if let current = currentPageScrollView {
+            attachObservers(for: current)
             installPagePanRelay(on: current)
         }
+        updateOuterScrollsToTop()
         for observation in pageObservations {
             if let scrollView = observation.scrollView {
                 installPagePanRelay(on: scrollView)
@@ -1446,6 +1551,7 @@ extension SlidePagerViewController {
         StickyPanBypass.install(for: pan)
         paging.isDirectionalLockEnabled = true
         paging.delaysContentTouches = false
+        paging.scrollsToTop = false
         if #available(iOS 17.4, *) {
             paging.bouncesVertically = false
         }

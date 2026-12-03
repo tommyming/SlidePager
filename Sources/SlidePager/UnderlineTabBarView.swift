@@ -126,6 +126,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
 
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
+        scrollView.scrollsToTop = false
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
@@ -165,6 +166,16 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         // The first selection happens before the bar has a width, so the
         // underline has nothing to sit under until this layout pass.
         setNeedsLayout()
+    }
+
+    open override var semanticContentAttribute: UISemanticContentAttribute {
+        didSet {
+            scrollView.semanticContentAttribute = semanticContentAttribute
+            stackView.semanticContentAttribute = semanticContentAttribute
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
     }
 
     @available(*, unavailable)
@@ -264,6 +275,17 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             // `button.frame` is in the stack, not the scroll view. Convert so the
             // indicator sits on the tab it is following.
             midX = scrollView.convert(CGPoint(x: button.bounds.midX, y: 0), from: button).x
+        } else if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+            let totalWidth = stackView.layoutMargins.left
+                + stackView.layoutMargins.right
+                + buttons.reduce(0) { $0 + $1.intrinsicContentSize.width }
+                + stackView.spacing * CGFloat(max(0, buttons.count - 1))
+            let containerWidth = max(bounds.width, totalWidth)
+            var trailingX = containerWidth - stackView.layoutMargins.right
+            for candidate in buttons.prefix(index) {
+                trailingX -= candidate.intrinsicContentSize.width + stackView.spacing
+            }
+            midX = trailingX - buttonWidth / 2
         } else {
             var x = stackView.layoutMargins.left
             for candidate in buttons.prefix(index) {
@@ -296,7 +318,8 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     private func scrollSelectionIntoView(animated: Bool) {
         guard buttons.indices.contains(selectedIndex), scrollView.bounds.width > 0 else { return }
         let button = buttons[selectedIndex]
-        let targetX = button.frame.midX - scrollView.bounds.width / 2
+        let buttonMidX = scrollView.convert(CGPoint(x: button.bounds.midX, y: 0), from: button).x
+        let targetX = buttonMidX - scrollView.bounds.width / 2
         let maxX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
         let x = min(max(0, targetX), maxX)
         scrollView.setContentOffset(CGPoint(x: x, y: 0), animated: animated)

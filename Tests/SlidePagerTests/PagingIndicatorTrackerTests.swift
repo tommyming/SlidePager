@@ -114,4 +114,35 @@ struct PagingIndicatorTrackerTests {
         let settled = move(&tracker, offset: resting + width, selected: 0, interacting: false)
         #expect(settled == .resting)
     }
+
+    @Test func `in RTL swiping toward negative offset follows forward to the next page`() {
+        var tracker = PagingIndicatorTracker()
+        _ = tracker.consume(
+            offsetX: resting, oldOffsetX: nil, width: width,
+            interacting: false, fingerDown: false, selectedIndex: 0, pageCount: 4, isRightToLeft: true
+        )
+
+        let forward = tracker.consume(
+            offsetX: resting - width * 0.5, oldOffsetX: resting, width: width,
+            interacting: true, fingerDown: true, selectedIndex: 0, pageCount: 4, isRightToLeft: true
+        )
+        #expect(forward == .follow(from: 0, to: 1, progress: 0.5))
+
+        // Reset to resting on page 1, then swipe toward positive offset (back to page 0 in RTL).
+        _ = tracker.consume(
+            offsetX: resting, oldOffsetX: nil, width: width,
+            interacting: false, fingerDown: false, selectedIndex: 1, pageCount: 4, isRightToLeft: true
+        )
+        let backward = tracker.consume(
+            offsetX: resting + width * 0.4, oldOffsetX: resting, width: width,
+            interacting: true, fingerDown: true, selectedIndex: 1, pageCount: 4, isRightToLeft: true
+        )
+        guard case .follow(let from, let to, let progress) = backward else {
+            Issue.record("expected follow, got \(backward)")
+            return
+        }
+        #expect(from == 1)
+        #expect(to == 0)
+        #expect(abs(progress - 0.4) < 0.001)
+    }
 }

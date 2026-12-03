@@ -164,4 +164,64 @@ struct ScrollRulesAdditionalTests {
             pageOffsetY: 0.3, pageTopOffsetY: 0, outerOffsetY: 100, maxStickyOffset: 200
         ))
     }
+
+    // MARK: - derivedCoastVelocity
+
+    @Test("derived coast velocity computes finger speed for valid deceleration samples")
+    func derivedCoastVelocityValid() {
+        // Offset dropped 16pt in 16ms => 1000 pt/s finger-down velocity.
+        let velocity = ScrollRules.derivedCoastVelocity(
+            previousOffsetY: 16, currentOffsetY: 0, deltaTime: 0.016
+        )
+        #expect(velocity != nil)
+        #expect(abs((velocity ?? 0) - 1000) < 0.01)
+    }
+
+    @Test("derived coast velocity rejects stale, tiny, upward, and slow samples", arguments: [
+        (CGFloat(500), CGFloat(0), CGFloat(0.25)),   // stale sample (> maximumDecelSampleGap)
+        (CGFloat(50), CGFloat(0), CGFloat(0.0005)),  // too-small dt (<= 0.001)
+        (CGFloat(0), CGFloat(40), CGFloat(0.016)),   // moving downward in content (finger up)
+        (CGFloat(0.4), CGFloat(0), CGFloat(0.016)),  // slower than minimumCoastSpeed (25 pt/s)
+    ])
+    func derivedCoastVelocityRejectsInvalid(previous: CGFloat, current: CGFloat, dt: CGFloat) {
+        #expect(ScrollRules.derivedCoastVelocity(
+            previousOffsetY: previous, currentOffsetY: current, deltaTime: dt
+        ) == nil)
+    }
+
+    @Test("derived coast velocity clamps extreme spikes")
+    func derivedCoastVelocityClampsSpikes() {
+        let velocity = ScrollRules.derivedCoastVelocity(
+            previousOffsetY: 200, currentOffsetY: 0, deltaTime: 0.002
+        )
+        #expect(velocity == ScrollRules.maximumDerivedCoastSpeed)
+    }
+
+    // MARK: - redirectedPageOffset
+
+    @Test("redirected page offset advances incrementally and clamps to page max")
+    func redirectedPageOffsetIncremental() {
+        let first = ScrollRules.redirectedPageOffset(
+            outerOffsetY: 210, maxStickyOffset: 200, pageOffsetY: 0, pageTopY: 0, pageMaxY: 500
+        )
+        #expect(first == 10)
+
+        let second = ScrollRules.redirectedPageOffset(
+            outerOffsetY: 208, maxStickyOffset: 200, pageOffsetY: 10, pageTopY: 0, pageMaxY: 500
+        )
+        #expect(second == 18)
+
+        let clamped = ScrollRules.redirectedPageOffset(
+            outerOffsetY: 250, maxStickyOffset: 200, pageOffsetY: 490, pageTopY: 0, pageMaxY: 500
+        )
+        #expect(clamped == 500)
+
+        // Non-scrolling page or non-overscrolling outer offset produces nil.
+        #expect(ScrollRules.redirectedPageOffset(
+            outerOffsetY: 210, maxStickyOffset: 200, pageOffsetY: 0, pageTopY: 0, pageMaxY: 0
+        ) == nil)
+        #expect(ScrollRules.redirectedPageOffset(
+            outerOffsetY: 200, maxStickyOffset: 200, pageOffsetY: 0, pageTopY: 0, pageMaxY: 500
+        ) == nil)
+    }
 }

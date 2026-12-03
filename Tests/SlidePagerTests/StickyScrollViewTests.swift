@@ -2,6 +2,16 @@ import UIKit
 import Testing
 @testable import SlidePager
 
+/// Intermediate scroll view subclass that overrides `gestureRecognizerShouldBegin`.
+private class BaseOverridingScrollView: UIScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+/// Leaf subclass that inherits the intermediate override without overriding it directly.
+private final class LeafInheritedScrollView: BaseOverridingScrollView {}
+
 /// The gesture hooks that make nested-scroll coordination possible.
 @MainActor
 @Suite(.tags(.uiKitHeadless))
@@ -12,6 +22,7 @@ struct StickyScrollViewTests {
         let scrollView = StickyScrollView()
         #expect(!scrollView.showsVerticalScrollIndicator)
         #expect(!scrollView.showsHorizontalScrollIndicator)
+        #expect(!scrollView.scrollsToTop)
         #expect(scrollView.contentInsetAdjustmentBehavior == .never)
         #expect(scrollView.alwaysBounceVertical)
         #expect(scrollView.isDirectionalLockEnabled)
@@ -73,5 +84,45 @@ struct StickyScrollViewTests {
         // Zero velocity (no touch yet) is not horizontal, so it may begin.
         #expect(pan.gestureRecognizerShouldBegin(pan))
         #expect(pan.gestureRecognizer(pan, shouldRecognizeSimultaneouslyWith: UIPanGestureRecognizer()))
+    }
+
+    @Test("does not recognize simultaneously with ancestor pans or screen-edge pans")
+    func ignoresAncestorAndScreenEdgePans() {
+        let ancestor = UIView()
+        let scrollView = StickyScrollView()
+        let descendant = UIView()
+        ancestor.addSubview(scrollView)
+        scrollView.addSubview(descendant)
+
+        let ancestorPan = UIPanGestureRecognizer()
+        ancestor.addGestureRecognizer(ancestorPan)
+        let edgePan = UIScreenEdgePanGestureRecognizer()
+        ancestor.addGestureRecognizer(edgePan)
+        let descendantPan = UIPanGestureRecognizer()
+        descendant.addGestureRecognizer(descendantPan)
+        let collapsePan = HeaderCollapsePan(target: nil, action: nil)
+        descendant.addGestureRecognizer(collapsePan)
+
+        let outerPan = scrollView.panGestureRecognizer
+        #expect(!scrollView.gestureRecognizer(outerPan, shouldRecognizeSimultaneouslyWith: ancestorPan))
+        #expect(!scrollView.gestureRecognizer(outerPan, shouldRecognizeSimultaneouslyWith: edgePan))
+        #expect(scrollView.gestureRecognizer(outerPan, shouldRecognizeSimultaneouslyWith: descendantPan))
+
+        #expect(!collapsePan.gestureRecognizer(collapsePan, shouldRecognizeSimultaneouslyWith: ancestorPan))
+        #expect(!collapsePan.gestureRecognizer(collapsePan, shouldRecognizeSimultaneouslyWith: edgePan))
+        #expect(collapsePan.gestureRecognizer(collapsePan, shouldRecognizeSimultaneouslyWith: outerPan))
+        #expect(collapsePan.gestureRecognizer(collapsePan, shouldRecognizeSimultaneouslyWith: descendantPan))
+    }
+
+    @Test("policy hooks intermediate UIScrollView subclasses and clears cleanly")
+    func hooksIntermediateSubclassAndClearsPolicy() {
+        let leaf = LeafInheritedScrollView()
+        #expect(leaf.gestureRecognizerShouldBegin(leaf.panGestureRecognizer))
+
+        StickyPanBypass.setPolicy(on: leaf) { _ in false }
+        #expect(!leaf.gestureRecognizerShouldBegin(leaf.panGestureRecognizer))
+
+        StickyPanBypass.clearPolicy(on: leaf)
+        #expect(leaf.gestureRecognizerShouldBegin(leaf.panGestureRecognizer))
     }
 }
