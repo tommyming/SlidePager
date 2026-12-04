@@ -22,6 +22,13 @@ final class TabButton: UIControl {
         didSet { updateAppearance() }
     }
 
+    var adjustsFontForContentSizeCategory: Bool = true {
+        didSet {
+            titleLabel.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory
+            invalidateIntrinsicContentSize()
+        }
+    }
+
     init(title: String, index: Int) {
         super.init(frame: .zero)
         tag = index
@@ -31,6 +38,7 @@ final class TabButton: UIControl {
 
         titleLabel.text = title
         titleLabel.font = titleFont
+        titleLabel.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
@@ -62,6 +70,12 @@ final class TabButton: UIControl {
         didSet {
             updateAppearance()
             accessibilityTraits = isSelected ? [.button, .selected] : .button
+        }
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            titleLabel.alpha = isHighlighted ? 0.55 : 1.0
         }
     }
 
@@ -124,10 +138,58 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         }
     }
 
+    /// Thickness of the sliding underline indicator (clamped to at least 1pt).
+    open var underlineHeight: CGFloat = 3 {
+        didSet {
+            let resolved = max(1, underlineHeight)
+            underlineView.layer.cornerRadius = resolved / 2
+            setNeedsLayout()
+        }
+    }
+
+    /// Padding around the row of tab buttons.
+    open var contentInsets: UIEdgeInsets = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16) {
+        didSet {
+            stackView.layoutMargins = contentInsets
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
+    }
+
+    /// Horizontal spacing between adjacent tab buttons.
+    open var tabSpacing: CGFloat = 8 {
+        didSet {
+            stackView.spacing = tabSpacing
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
+    }
+
+    /// Hairline separator color along the bottom edge, or `nil` to hide it.
+    open var separatorColor: UIColor? = .separator {
+        didSet {
+            separatorView.backgroundColor = separatorColor
+            separatorView.isHidden = (separatorColor == nil)
+        }
+    }
+
+    /// Whether tab titles automatically scale with Dynamic Type.
+    open var adjustsFontForContentSizeCategory: Bool = true {
+        didSet {
+            buttons.forEach { $0.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory }
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
+    }
+
     private let scrollView = UIScrollView()
     private let stackView = UIStackView()
     private(set) var buttons: [TabButton] = []
     private let underlineView = UIView()
+    private let separatorView = UIView()
     private(set) var selectedIndex: Int = 0
     private var selectionAnimationToken: Int = 0
     private(set) var isAnimatingSelection = false
@@ -147,14 +209,19 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         addSubview(scrollView)
 
         stackView.axis = .horizontal
-        stackView.spacing = 8
+        stackView.spacing = tabSpacing
         stackView.isLayoutMarginsRelativeArrangement = true
-        stackView.layoutMargins = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        stackView.layoutMargins = contentInsets
         stackView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(stackView)
 
+        separatorView.backgroundColor = separatorColor
+        separatorView.isHidden = (separatorColor == nil)
+        separatorView.isUserInteractionEnabled = false
+        insertSubview(separatorView, belowSubview: scrollView)
+
         underlineView.backgroundColor = underlineColor
-        underlineView.layer.cornerRadius = 1.5
+        underlineView.layer.cornerRadius = max(1, underlineHeight) / 2
         scrollView.addSubview(underlineView)
 
         NSLayoutConstraint.activate([
@@ -176,11 +243,21 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         reloadTabs(titles: titles)
     }
 
-    public override func didMoveToWindow() {
+    open override func didMoveToWindow() {
         super.didMoveToWindow()
         // The first selection happens before the bar has a width, so the
         // underline has nothing to sit under until this layout pass.
         setNeedsLayout()
+    }
+
+    open override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            buttons.forEach { $0.invalidateIntrinsicContentSize() }
+            stackView.setNeedsLayout()
+            scrollView.setNeedsLayout()
+            setNeedsLayout()
+        }
     }
 
     open override var semanticContentAttribute: UISemanticContentAttribute {
@@ -200,7 +277,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
 
     // MARK: - SlidePagerTabBar
 
-    public func reloadTabs(titles: [String]) {
+    open func reloadTabs(titles: [String]) {
         selectionAnimationToken += 1
         isAnimatingSelection = false
         isTrackingTransition = false
@@ -208,6 +285,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         buttons = titles.enumerated().map { index, title in
             let button = TabButton(title: title, index: index)
             button.titleFont = titleFont
+            button.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory
             button.textColor = tabTitleColor
             button.selectedTextColor = selectedTabTitleColor
             button.onSelect = { [weak self] selected in
@@ -228,7 +306,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         setSelectedIndex(min(selectedIndex, titles.count - 1), animated: false)
     }
 
-    public func setSelectedIndex(_ index: Int, animated: Bool) {
+    open func setSelectedIndex(_ index: Int, animated: Bool) {
         guard buttons.indices.contains(index) else { return }
         selectedIndex = index
         for (position, button) in buttons.enumerated() {
@@ -239,7 +317,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         scrollSelectionIntoView(animated: animated)
     }
 
-    public func setTransitionProgress(from: Int, to: Int, progress: CGFloat) {
+    open func setTransitionProgress(from: Int, to: Int, progress: CGFloat) {
         guard buttons.indices.contains(from), buttons.indices.contains(to) else { return }
         let clamped = min(max(progress, 0), 1)
         let start = underlineFrame(for: from)
@@ -262,8 +340,10 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
 
     // MARK: - Layout
 
-    override public func layoutSubviews() {
+    open override func layoutSubviews() {
         super.layoutSubviews()
+        let hairline = 1 / max(1, traitCollection.displayScale)
+        separatorView.frame = CGRect(x: 0, y: max(0, bounds.height - hairline), width: bounds.width, height: hairline)
         guard !isAnimatingSelection, !isTrackingTransition, bounds.width > 0 else { return }
         // Ensure the scroll view and stack view finish laying out buttons
         // before measuring the indicator's target frame.
@@ -348,7 +428,8 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
             }
         }
         let width = min(28, max(12, buttonWidth - 16))
-        return CGRect(x: midX - width / 2, y: bounds.height - 3, width: width, height: 3)
+        let height = max(1, underlineHeight)
+        return CGRect(x: midX - width / 2, y: bounds.height - height, width: width, height: height)
     }
 
     private func updateUnderline(animated: Bool) {
@@ -357,7 +438,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         guard target != .zero else { return }
         selectionAnimationToken += 1
         let token = selectionAnimationToken
-        if animated, underlineView.frame != .zero {
+        if animated && !UIAccessibility.isReduceMotionEnabled, underlineView.frame != .zero {
             isAnimatingSelection = true
             UIView.animate(
                 withDuration: 0.25,
@@ -391,6 +472,6 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         let targetX = buttonMidX - scrollView.bounds.width / 2
         let maxX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
         let x = min(max(0, targetX), maxX)
-        scrollView.setContentOffset(CGPoint(x: x, y: 0), animated: animated)
+        scrollView.setContentOffset(CGPoint(x: x, y: 0), animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
 }

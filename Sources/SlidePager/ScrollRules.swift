@@ -103,7 +103,8 @@ enum ScrollRules {
         pageStartY: CGFloat,
         pageTopY: CGFloat,
         outerStartY: CGFloat,
-        maxStickyOffset: CGFloat
+        maxStickyOffset: CGFloat,
+        minOuterOffset: CGFloat = 0
     ) -> (outerY: CGFloat, pageY: CGFloat) {
         guard maxStickyOffset > epsilon else {
             return (outerStartY, pageOffsetY)
@@ -122,11 +123,11 @@ enum ScrollRules {
             return (outerStartY, pageOffsetY)
         }
         let desiredOuter = outerStartY - (pull - pageCanGive)
-        if desiredOuter >= 0 {
+        if desiredOuter >= minOuterOffset {
             return (desiredOuter, pageTopY)
         }
         // Fully expanded: leftover pull is a page bounce.
-        return (0, pageTopY + desiredOuter)
+        return (minOuterOffset, pageTopY + (desiredOuter - minOuterOffset))
     }
 
     /// One continuous position for a drag that crosses the header/page boundary.
@@ -140,40 +141,18 @@ enum ScrollRules {
         outerStartY: CGFloat,
         pageStartY: CGFloat,
         pageTopY: CGFloat,
-        maxStickyOffset: CGFloat
+        maxStickyOffset: CGFloat,
+        minOuterOffset: CGFloat = 0
     ) -> (outerY: CGFloat, pageY: CGFloat) {
         let pageTravel = max(0, pageStartY - pageTopY)
         let combined = outerStartY + pageTravel - fingerDown
-        if combined <= 0 {
-            return (0, pageTopY)
+        if combined <= minOuterOffset {
+            return (minOuterOffset, pageTopY)
         }
         if combined <= maxStickyOffset {
             return (combined, pageTopY)
         }
         return (maxStickyOffset, pageTopY + combined - maxStickyOffset)
-    }
-
-    /// A pull that started with the header collapsed and the page scrolled.
-    ///
-    /// The page keeps the drag until it reaches its top. Only the distance past
-    /// that top expands the header. Returns nil for any other drag (header
-    /// already visible, page already at top, or the finger is not pulling
-    /// toward the top).
-    static func pullTowardTop(
-        fingerDown: CGFloat,
-        outerStartY: CGFloat,
-        pageStartY: CGFloat,
-        pageTopY: CGFloat,
-        maxStickyOffset: CGFloat
-    ) -> (outerY: CGFloat, pageY: CGFloat)? {
-        guard outerStartY >= maxStickyOffset - epsilon else { return nil }
-        let pageCanGive = max(0, pageStartY - pageTopY)
-        guard pageCanGive > epsilon, fingerDown > epsilon else { return nil }
-        if fingerDown <= pageCanGive {
-            return (maxStickyOffset, pageStartY - fingerDown)
-        }
-        let expand = fingerDown - pageCanGive
-        return (max(0, outerStartY - expand), pageTopY)
     }
 
     /// Header offset when a pull-down first reaches the page top.
@@ -184,11 +163,12 @@ enum ScrollRules {
         fingerDown: CGFloat,
         pageStartY: CGFloat,
         pageTopY: CGFloat,
-        maxStickyOffset: CGFloat
+        maxStickyOffset: CGFloat,
+        minOuterOffset: CGFloat = 0
     ) -> CGFloat {
         let pageCanGive = max(0, pageStartY - pageTopY)
         let leftover = max(0, fingerDown - pageCanGive)
-        return max(0, maxStickyOffset - leftover)
+        return max(minOuterOffset, maxStickyOffset - leftover)
     }
 
     /// `true` when the page must be held at its top resting offset because the

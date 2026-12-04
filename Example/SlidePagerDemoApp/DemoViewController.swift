@@ -15,11 +15,16 @@ import SlidePager
 public final class DemoViewController: SlidePagerViewController, SlidePagerDelegate {
 
     private let stateLabel = UILabel()
+    private let statePill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let refreshControl = UIRefreshControl()
     private var primaryHeader: DemoHeaderView?
     private var alternateHeader: DemoHeaderView?
     private var primaryPages: [UIViewController] = []
     private var alternatePages: [UIViewController] = []
     private var showingAlternateHeader = false
+    private var isHeaderRemoved = false
+    private var isRefreshControlEnabled = true
+    private var isRefreshingStatus = false
     private var usingAlternatePages = false
     private var tabsRestyled = false
     private var usingCustomTabBar = false
@@ -80,6 +85,9 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
         pages = primaryPages
         delegate = self
 
+        refreshControl.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+        scrollView.refreshControl = refreshControl
+
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "slider.horizontal.3"),
             menu: UIMenu(title: "Configure", children: [
@@ -89,15 +97,28 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             ])
         )
         navigationItem.rightBarButtonItem?.accessibilityLabel = "Configure"
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "demo.configureButton"
 
-        stateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        stateLabel.textColor = .secondaryLabel
+        statePill.layer.cornerRadius = 15
+        statePill.clipsToBounds = true
+        statePill.isUserInteractionEnabled = false
+        statePill.accessibilityIdentifier = "demo.statePill"
+        statePill.translatesAutoresizingMaskIntoConstraints = false
+
+        stateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+        stateLabel.textColor = .label
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stateLabel)
+
+        statePill.contentView.addSubview(stateLabel)
+        view.addSubview(statePill)
         NSLayoutConstraint.activate([
-            stateLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            stateLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            stateLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            stateLabel.topAnchor.constraint(equalTo: statePill.contentView.topAnchor, constant: 6),
+            stateLabel.bottomAnchor.constraint(equalTo: statePill.contentView.bottomAnchor, constant: -6),
+            stateLabel.leadingAnchor.constraint(equalTo: statePill.contentView.leadingAnchor, constant: 12),
+            stateLabel.trailingAnchor.constraint(equalTo: statePill.contentView.trailingAnchor, constant: -12),
+            statePill.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            statePill.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            statePill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
         ])
         refreshStateLabel()
     }
@@ -119,8 +140,14 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             UIAction(title: showingAlternateHeader ? "Restore header" : "Replace header") { [weak self] _ in
                 self?.toggleHeader()
             },
+            UIAction(title: isHeaderRemoved ? "Show header" : "Remove header") { [weak self] _ in
+                self?.toggleHeaderVisibility()
+            },
             UIAction(title: "Set header height") { [weak self] _ in
                 self?.assignHeaderHeight()
+            },
+            UIAction(title: isRefreshControlEnabled ? "Disable pull-to-refresh" : "Enable pull-to-refresh") { [weak self] _ in
+                self?.toggleRefreshControl()
             },
             UIAction(title: tabsRestyled ? "Restore tab style" : "Restyle tabs") { [weak self] _ in
                 self?.toggleTabStyle()
@@ -133,7 +160,7 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
 
     private func stickyAction(_ title: String, state: StickyState) -> UIAction {
         UIAction(title: title, state: stickyMatches(state) ? .on : .off) { [weak self] _ in
-            self?.stickyState = state
+            self?.setStickyState(state, animated: true)
         }
     }
 
@@ -167,8 +194,41 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
 
     private func toggleHeader() {
         guard let primaryHeader, let alternateHeader else { return }
+        isHeaderRemoved = false
         showingAlternateHeader.toggle()
         headerView = showingAlternateHeader ? alternateHeader : primaryHeader
+    }
+
+    private func toggleHeaderVisibility() {
+        isHeaderRemoved.toggle()
+        if isHeaderRemoved {
+            headerView = nil
+        } else {
+            headerView = showingAlternateHeader ? alternateHeader : primaryHeader
+        }
+        refreshStateLabel()
+    }
+
+    private func toggleRefreshControl() {
+        isRefreshControlEnabled.toggle()
+        if isRefreshControlEnabled {
+            scrollView.refreshControl = refreshControl
+        } else {
+            refreshControl.endRefreshing()
+            scrollView.refreshControl = nil
+        }
+    }
+
+    @objc private func handlePullToRefresh() {
+        isRefreshingStatus = true
+        refreshStateLabel()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard let self else { return }
+            self.refreshControl.endRefreshing()
+            self.isRefreshingStatus = false
+            self.refreshStateLabel()
+        }
     }
 
     private func assignHeaderHeight() {
@@ -213,7 +273,8 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
         let title = pages.indices.contains(selectedIndex)
             ? (pages[selectedIndex].title ?? "Tab")
             : "—"
-        stateLabel.text = "\(title) · \(stickyState)"
+        let suffix = isRefreshingStatus ? " · Refreshing…" : ""
+        stateLabel.text = "\(title) · \(stickyState)\(suffix)"
     }
 
     // MARK: - SlidePagerDelegate
@@ -272,6 +333,7 @@ final class DemoHeaderView: UIView {
 
         let button = UIButton(type: .system)
         button.setTitle(buttonTitle, for: .normal)
+        button.accessibilityIdentifier = "demo.toggleHeaderSize"
         button.addTarget(self, action: #selector(toggleTapped), for: .touchUpInside)
 
         for subview in [titleLabel, subtitleLabel, button] {

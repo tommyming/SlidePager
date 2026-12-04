@@ -76,10 +76,17 @@ final class PostsPage: UIViewController, SlidePagerPage {
 - **Auto Layout height:** Pass `headerHeight: nil` (or call `updateHeaderHeight(nil, animated: false)`) to derive height from the header's fitting size.
 - **Dynamic updates:** Call `pager.updateHeaderHeight(320, animated: true)` at any time. A fully collapsed header stays collapsed; otherwise the current collapse offset is preserved and clamped to the new range.
 - **Headerless mode:** Omit the header with `SlidePagerViewController(tabBar:pages:)` or assign `pager.headerView = nil`. The tab bar pins immediately and scrollable pages retain native bouncing and `UIRefreshControl`.
+- **Pull-to-refresh:** Attach a `UIRefreshControl` directly to `pager.scrollView.refreshControl` to support pull-to-refresh across both headered and headerless pagers:
+
+```swift
+let refresh = UIRefreshControl()
+refresh.addTarget(self, action: #selector(didPullToRefresh), for: .valueChanged)
+pager.scrollView.refreshControl = refresh
+```
 
 ## Tab bars
 
-The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, and `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`). Subclasses can also override `preferredHeight` (`46` by default).
+The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `underlineHeight`, `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`), `contentInsets`, `tabSpacing`, `separatorColor`, and `adjustsFontForContentSizeCategory` (Dynamic Type). Subclasses can also override `preferredHeight` (`46` by default) and `SlidePagerTabBar` methods.
 
 To use a custom tab bar, provide any `UIView` conforming to `SlidePagerTabBar`:
 
@@ -115,10 +122,11 @@ final class ProfileViewController: SlidePagerViewController {
 
 | Property / Method | Behavior |
 |---|---|
-| `pages` | Replaces child pages (must be non-empty) and reloads tab titles. Preserves or clamps `selectedIndex`. |
+| `pages` | Replaces child pages (including `[]` to clear) and reloads tab titles. Preserves or clamps `selectedIndex`. |
 | `selectedIndex` | Switches pages without animation (out-of-range values ignored). Pre-load assignments set the initial page and tab. |
 | `selectPage(at:animated:)` | Programmatically switches pages, optionally animating. |
 | `stickyState` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`. Pre-load assignments apply on first layout. |
+| `setStickyState(_:animated:)` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`, optionally animating (respects Reduce Motion). |
 | `headerView` | Swaps the header view above the tab bar, or removes it when set to `nil`. |
 | `currentHeaderHeight` | Updates explicit header height without animation (see also `updateHeaderHeight(_:animated:)`). |
 | `tabBarView` | Replaces the tab bar, reloads titles from `pages`, and preserves the current selection. |

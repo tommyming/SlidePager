@@ -38,12 +38,10 @@ final class HeaderHandoffCoordinator {
 
     struct Host {
         let outerScrollView: StickyScrollView
-        let referenceView: () -> UIView
+        let referenceView: () -> UIView?
         let currentPageScrollView: () -> UIScrollView?
         let maxStickyOffset: () -> CGFloat
-        let topRestingOffset: (UIScrollView) -> CGFloat
-        let maxPageOffset: (UIScrollView) -> CGFloat
-        let pageCanScroll: (UIScrollView) -> Bool
+        let minOuterOffset: () -> CGFloat
         let onPanBegan: () -> Void
         let onPanEnded: () -> Void
     }
@@ -149,16 +147,16 @@ final class HeaderHandoffCoordinator {
     func isOuterInBounceRegion() -> Bool {
         guard let host else { return false }
         let y = host.outerScrollView.contentOffset.y
-        if y < -ScrollRules.epsilon { return true }
-        let pageScrollable = host.currentPageScrollView().map { host.pageCanScroll($0) } ?? false
+        let minOuter = host.minOuterOffset()
+        if y < minOuter - ScrollRules.epsilon { return true }
+        let pageScrollable = host.currentPageScrollView().map { ScrollViewMetrics.pageCanScroll($0) } ?? false
         return !pageScrollable && y > host.maxStickyOffset() + ScrollRules.epsilon
     }
 
     // MARK: - Pan handling
 
     @objc private func collapsePanChanged(_ pan: UIPanGestureRecognizer) {
-        guard let host else { return }
-        let reference = host.referenceView()
+        guard let host, let reference = host.referenceView() else { return }
         switch pan.state {
         case .began:
             stopCoast(endingPan: false)
@@ -187,7 +185,7 @@ final class HeaderHandoffCoordinator {
                 pageY: pageY,
                 translationY: pan.translation(in: reference).y
             )
-            let top = page.map { host.topRestingOffset($0) } ?? 0
+            let top = page.map { ScrollViewMetrics.topRestingOffset(of: $0) } ?? 0
             let headerVisible = outerY < maxSticky - ScrollRules.epsilon
             let pageAtTop = pageY <= top + ScrollRules.epsilon
             // Drive from the first pixel when the header is in the gesture.
@@ -242,15 +240,16 @@ final class HeaderHandoffCoordinator {
     func takeOverIfPageReachedTop() -> Bool {
         guard case .tracking(let origin) = state,
               let host,
+              let reference = host.referenceView(),
               let page = host.currentPageScrollView()
         else { return false }
         let maxSticky = host.maxStickyOffset()
-        let top = host.topRestingOffset(page)
+        let top = ScrollViewMetrics.topRestingOffset(of: page)
         let startedCollapsed = origin.outerY >= maxSticky - ScrollRules.epsilon
         let startedScrolled = origin.pageY > top + ScrollRules.epsilon
         guard startedCollapsed, startedScrolled else { return false }
         guard page.contentOffset.y <= top + ScrollRules.epsilon else { return false }
-        let currentTranslation = collapsePan.translation(in: host.referenceView()).y
+        let currentTranslation = collapsePan.translation(in: reference).y
         let fingerDown = currentTranslation - origin.translationY
         guard fingerDown > ScrollRules.epsilon else { return false }
         // The page has already consumed the drag up to its top. Keep the
@@ -261,7 +260,8 @@ final class HeaderHandoffCoordinator {
                 fingerDown: fingerDown,
                 pageStartY: origin.pageY,
                 pageTopY: top,
-                maxStickyOffset: maxSticky
+                maxStickyOffset: maxSticky,
+                minOuterOffset: host.minOuterOffset()
             ),
             pageY: top,
             translationY: currentTranslation
@@ -339,7 +339,7 @@ final class HeaderHandoffCoordinator {
         if lastDecelSample?.scrollView !== page {
             lastDecelSample = nil
         }
-        let top = host.topRestingOffset(page)
+        let top = ScrollViewMetrics.topRestingOffset(of: page)
         let now = CACurrentMediaTime()
         guard page.contentOffset.y <= top + ScrollRules.epsilon else {
             lastDecelSample = DecelSample(scrollView: page, offsetY: page.contentOffset.y, time: now)
@@ -373,8 +373,9 @@ final class HeaderHandoffCoordinator {
         let coasting: Bool
         switch state {
         case .driving(let currentOrigin):
+            guard let reference = host.referenceView() else { return }
             origin = currentOrigin
-            fingerDown = collapsePan.translation(in: host.referenceView()).y - currentOrigin.translationY
+            fingerDown = collapsePan.translation(in: reference).y - currentOrigin.translationY
             coasting = false
         case .coasting(let session):
             origin = session.origin
@@ -388,8 +389,9 @@ final class HeaderHandoffCoordinator {
         defer { isApplyingHandoff = false }
 
         let maxSticky = host.maxStickyOffset()
+        let minOuter = host.minOuterOffset()
         let page = host.currentPageScrollView()
-        let top = page.map { host.topRestingOffset($0) } ?? 0
+        let top = page.map { ScrollViewMetrics.topRestingOffset(of: $0) } ?? 0
         let pageTravel = max(0, origin.pageY - top)
         let combined = origin.outerY + pageTravel - fingerDown
         var linked = ScrollRules.linkedOffsets(
@@ -397,30 +399,25 @@ final class HeaderHandoffCoordinator {
             outerStartY: origin.outerY,
             pageStartY: origin.pageY,
             pageTopY: top,
-            maxStickyOffset: maxSticky
+            maxStickyOffset: maxSticky,
+            minOuterOffset: minOuter
         )
-        let pageScrollable = page.map { host.pageCanScroll($0) } ?? false
+        let pageScrollable = page.map { ScrollViewMetrics.pageCanScroll($0) } ?? false
         if let page {
-            let maxPage = pageScrollable ? host.maxPageOffset(page) : top
+            let maxPage = pageScrollable ? ScrollViewMetrics.maxPageOffset(of: page) : top
             linked.pageY = min(max(top, linked.pageY), max(top, maxPage))
         }
         // Preserve native rubber-band bounce at the outer top (fully expanded)
         // and outer bottom (collapsed on a page that cannot scroll).
-        let preserveTopBounce = !coasting && combined < 0 && host.outerScrollView.isTracking
+        let preserveTopBounce = !coasting && combined < minOuter && host.outerScrollView.isTracking
         let preserveBottomBounce = !coasting && combined > maxSticky && !pageScrollable && host.outerScrollView.isTracking
         if !preserveTopBounce, !preserveBottomBounce,
            abs(linked.outerY - host.outerScrollView.contentOffset.y) > ScrollRules.epsilon {
-            pin(host.outerScrollView, toY: linked.outerY)
+            ScrollViewMetrics.pin(host.outerScrollView, toY: linked.outerY)
         }
         if let page, abs(linked.pageY - page.contentOffset.y) > ScrollRules.epsilon {
-            pin(page, toY: linked.pageY)
+            ScrollViewMetrics.pin(page, toY: linked.pageY)
         }
-    }
-
-    private func pin(_ scrollView: UIScrollView, toY y: CGFloat) {
-        var offset = scrollView.contentOffset
-        offset.y = y
-        scrollView.setContentOffset(offset, animated: false)
     }
 }
 

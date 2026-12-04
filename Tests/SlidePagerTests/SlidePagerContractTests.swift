@@ -910,4 +910,55 @@ struct SlidePagerContractTests {
         made.pager.updateHeaderHeight(140, animated: false)
         #expect(close(made.pager.scrollView.contentOffset.y, -60))
     }
+
+    // MARK: - Animated stickyState & empty pages
+
+    @Test("setStickyState supports immediate and animated transitions including pre-load")
+    func setStickyStateAnimatedAndPreLoad() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        made.pager.setStickyState(.partiallyCollapsed(progress: 0.5), animated: false)
+        load(made.pager)
+
+        #expect(close(made.pager.scrollView.contentOffset.y, 100))
+
+        made.pager.setStickyState(.collapsed, animated: false)
+        #expect(close(made.pager.scrollView.contentOffset.y, 200))
+        #expect(made.pager.stickyState == .collapsed)
+
+        made.pager.setStickyState(.expanded, animated: true)
+        #expect(close(made.pager.scrollView.contentOffset.y, 0))
+        #expect(made.pager.stickyState == .expanded)
+    }
+
+    @Test("assigning empty pages clears tabs cleanly and recovers when new pages arrive")
+    func emptyPagesLifecycle() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+        #expect(made.tabBar.reloadCalls.last == ["Feed", "Grid", "About"])
+
+        made.pager.pages = []
+        #expect(made.pager.pages.isEmpty)
+        #expect(made.tabBar.reloadCalls.last == [])
+        #expect(made.pager.outerScrollView.scrollsToTop)
+
+        let replacement = [
+            ContractListPage(title: "Alpha"),
+            ContractListPage(title: "Beta"),
+        ]
+        made.pager.pages = replacement
+        #expect(made.pager.pages.count == 2)
+        #expect(made.tabBar.reloadCalls.last == ["Alpha", "Beta"])
+        #expect(made.pager.selectedIndex == 0)
+        #expect(!made.pager.outerScrollView.scrollsToTop)
+    }
+
+    @Test("initializing with empty pages loads cleanly")
+    func initWithEmptyPagesLoadsCleanly() {
+        let tabBar = RecordingTabBar()
+        let pager = SlidePagerViewController(header: UIView(), headerHeight: 150, tabBar: tabBar, pages: [])
+        load(pager)
+
+        #expect(pager.pages.isEmpty)
+        #expect(tabBar.reloadCalls.last == [])
+    }
 }

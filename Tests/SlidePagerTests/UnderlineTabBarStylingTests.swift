@@ -2,9 +2,15 @@ import UIKit
 import Testing
 @testable import SlidePager
 
-/// Proves styling properties are `open` and overridable outside the module.
+/// Proves styling properties and `SlidePagerTabBar` methods are `open` and overridable outside the module.
 private final class TallUnderlineTabBar: UnderlineTabBarView {
     override var preferredHeight: CGFloat { 64 }
+    var customSetSelectedCount = 0
+
+    override func setSelectedIndex(_ index: Int, animated: Bool) {
+        customSetSelectedCount += 1
+        super.setSelectedIndex(index, animated: animated)
+    }
 }
 
 /// `UnderlineTabBarView` behavior not covered by `UnderlineTabBarViewTests`:
@@ -237,5 +243,34 @@ struct UnderlineTabBarStylingTests {
         let firstMidX = bar.buttons[0].convert(CGPoint(x: bar.buttons[0].bounds.midX, y: 0), to: bar).x
         let underline = try #require(underlineView(in: bar))
         #expect(abs(underline.frame.midX - firstMidX) < 1)
+    }
+
+    @Test("underlineHeight, contentInsets, tabSpacing, separatorColor, and Dynamic Type configure cleanly")
+    func extendedStylingAndHighlightFeedback() throws {
+        let bar = TallUnderlineTabBar(titles: ["One", "Two"])
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: bar.preferredHeight)
+        bar.underlineHeight = 5
+        bar.contentInsets = UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 24)
+        bar.tabSpacing = 16
+        bar.adjustsFontForContentSizeCategory = false
+        bar.separatorColor = nil
+        bar.setSelectedIndex(1, animated: false)
+        bar.layoutIfNeeded()
+
+        #expect(bar.customSetSelectedCount == 2)
+        #expect(bar.buttons.allSatisfy { !$0.adjustsFontForContentSizeCategory })
+
+        let stack = try #require(
+            bar.subviews.compactMap { $0 as? UIScrollView }.first?.subviews.compactMap { $0 as? UIStackView }.first
+        )
+        #expect(stack.spacing == 16)
+        #expect(stack.layoutMargins == UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 24))
+
+        // Highlight feedback dims title alpha while pressed.
+        bar.buttons[0].isHighlighted = true
+        let label = try #require(bar.buttons[0].subviews.compactMap { $0 as? UILabel }.first)
+        #expect(label.alpha < 1.0)
+        bar.buttons[0].isHighlighted = false
+        #expect(label.alpha == 1.0)
     }
 }

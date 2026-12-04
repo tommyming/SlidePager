@@ -102,9 +102,7 @@ struct CoordinatorStateTests {
                 referenceView: { hostView },
                 currentPageScrollView: { nil },
                 maxStickyOffset: { 200 },
-                topRestingOffset: { -$0.adjustedContentInset.top },
-                maxPageOffset: { _ in 0 },
-                pageCanScroll: { _ in false },
+                minOuterOffset: { 0 },
                 onPanBegan: {},
                 onPanEnded: {}
             )
@@ -126,5 +124,114 @@ struct CoordinatorStateTests {
         coordinator.stopCoast()
         #expect(!coordinator.isCoasting)
         #expect(!coordinator.isDriving)
+    }
+
+    @Test("handoff coordinator respects negative minOuterOffset for bounce detection and coasting")
+    func handoffRespectsNegativeMinOuterOffset() {
+        let outer = StickyScrollView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        outer.contentInset.top = 60
+        outer.contentOffset = CGPoint(x: 0, y: -60)
+        let hostView = UIView(frame: outer.bounds)
+        let coordinator = HeaderHandoffCoordinator()
+        coordinator.attach(
+            to: hostView,
+            host: HeaderHandoffCoordinator.Host(
+                outerScrollView: outer,
+                referenceView: { hostView },
+                currentPageScrollView: { nil },
+                maxStickyOffset: { 200 },
+                minOuterOffset: { -outer.adjustedContentInset.top },
+                onPanBegan: {},
+                onPanEnded: {}
+            )
+        )
+
+        // -60 is the resting refresh inset, not a top bounce; -70 is bouncing.
+        #expect(!coordinator.isOuterInBounceRegion())
+        outer.contentOffset = CGPoint(x: 0, y: -70)
+        #expect(coordinator.isOuterInBounceRegion())
+
+        // Coasting from 0 with positive velocity toward -60 stops at -60 without snapping to 0.
+        outer.contentOffset = CGPoint(x: 0, y: 0)
+        coordinator.startCoast(fingerVelocity: 800)
+        #expect(coordinator.isCoasting)
+        coordinator.applyLinkedOffsets()
+        #expect(outer.contentOffset.y <= 0)
+        coordinator.stopCoast()
+    }
+
+    @Test("continueHeaderCoastIfPageReachedTop starts coasting when a decelerating page hits top")
+    func deceleratingPageCoastTakeover() {
+        final class DeceleratingScrollView: UIScrollView {
+            var simulatedDecelerating = false
+            override var isDecelerating: Bool { simulatedDecelerating }
+        }
+
+        let outer = StickyScrollView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        outer.contentOffset = CGPoint(x: 0, y: 200)
+        let page = DeceleratingScrollView(frame: outer.bounds)
+        page.contentSize = CGSize(width: 390, height: 2000)
+        page.contentOffset = CGPoint(x: 0, y: 40)
+        page.simulatedDecelerating = true
+
+        let hostView = UIView(frame: outer.bounds)
+        let coordinator = HeaderHandoffCoordinator()
+        coordinator.attach(
+            to: hostView,
+            host: HeaderHandoffCoordinator.Host(
+                outerScrollView: outer,
+                referenceView: { hostView },
+                currentPageScrollView: { page },
+                maxStickyOffset: { 200 },
+                minOuterOffset: { 0 },
+                onPanBegan: {},
+                onPanEnded: {}
+            )
+        )
+
+        // First sample seeds deceleration tracking while still below top.
+        coordinator.continueHeaderCoastIfPageReachedTop(page)
+        #expect(!coordinator.isCoasting)
+
+        // Sleep briefly (> 1ms) so deltaTime is valid, then hit top.
+        Thread.sleep(forTimeInterval: 0.01)
+        page.contentOffset = CGPoint(x: 0, y: 0)
+        coordinator.continueHeaderCoastIfPageReachedTop(page)
+        #expect(coordinator.isCoasting)
+        coordinator.stopCoast()
+    }
+
+    // MARK: - PageScrollObserverRegistry
+
+    @Test("observer registry deduplicates attachments, forwards offsets, and detaches cleanly")
+    func observerRegistryLifecycle() {
+        final class PageVC: UIViewController, SlidePagerPage {
+            let scroll = UIScrollView()
+            var pageScrollView: UIScrollView? { scroll }
+        }
+
+        let page = PageVC()
+        page.loadViewIfNeeded()
+
+        let registry = PageScrollObserverRegistry()
+        var observedCount = 0
+        registry.onOffsetChange = { _, _ in
+            observedCount += 1
+        }
+
+        // Attaching twice should only register one KVO observation.
+        registry.attach(to: page.scroll) { _ in false }
+        registry.attach(to: page.scroll) { _ in false }
+
+        page.scroll.contentOffset = CGPoint(x: 0, y: 25)
+        #expect(observedCount == 1)
+
+        var visited = 0
+        registry.forEachObservedScrollView { _ in visited += 1 }
+        #expect(visited == 1)
+
+        registry.detachAll(previousPages: [page])
+        page.scroll.contentOffset = CGPoint(x: 0, y: 50)
+        #expect(observedCount == 1)
     }
 }

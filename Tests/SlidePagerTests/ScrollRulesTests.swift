@@ -161,44 +161,40 @@ struct ScrollRulesTests {
         #expect(abs(intoHeader.pageY - 0) < 0.01)
     }
 
-    // MARK: - pullTowardTop
+    // MARK: - negative minOuterOffset (UIRefreshControl)
 
-    @Test func `Pull toward top scrolls the page before expanding the header`() {
-        // Still inside the page: header stays collapsed, page moves toward its top.
-        let inPage = ScrollRules.pullTowardTop(
-            fingerDown: 40, outerStartY: 200, pageStartY: 100, pageTopY: 0, maxStickyOffset: 200
+    @Test("linkedOffsets, transferDrag, and takeover respect negative minOuterOffset")
+    func negativeMinOuterOffsetPreservesRefreshInset() {
+        let linked = ScrollRules.linkedOffsets(
+            fingerDown: 300,
+            outerStartY: 100,
+            pageStartY: 0,
+            pageTopY: 0,
+            maxStickyOffset: 200,
+            minOuterOffset: -60
         )
-        #expect(inPage != nil)
-        #expect(abs(inPage!.outerY - 200) < 0.01)
-        #expect(abs(inPage!.pageY - 60) < 0.01)
+        #expect(abs(linked.outerY - (-60)) < 0.01)
+        #expect(abs(linked.pageY - 0) < 0.01)
 
-        // Just reached the top: header has not started expanding.
-        let atTop = ScrollRules.pullTowardTop(
-            fingerDown: 100, outerStartY: 200, pageStartY: 100, pageTopY: 0, maxStickyOffset: 200
+        let transferred = ScrollRules.transferDrag(
+            pageOffsetY: -100,
+            pageStartY: 0,
+            pageTopY: 0,
+            outerStartY: 20,
+            maxStickyOffset: 200,
+            minOuterOffset: -60
         )
-        #expect(atTop != nil)
-        #expect(abs(atTop!.outerY - 200) < 0.01)
-        #expect(abs(atTop!.pageY - 0) < 0.01)
+        #expect(abs(transferred.outerY - (-60)) < 0.01)
+        #expect(abs(transferred.pageY - (-20)) < 0.01)
 
-        // Past the top: the leftover distance restores the header.
-        let expanding = ScrollRules.pullTowardTop(
-            fingerDown: 130, outerStartY: 200, pageStartY: 100, pageTopY: 0, maxStickyOffset: 200
+        let takeover = ScrollRules.outerOffsetAtPageTopTakeover(
+            fingerDown: 350,
+            pageStartY: 50,
+            pageTopY: 0,
+            maxStickyOffset: 200,
+            minOuterOffset: -60
         )
-        #expect(expanding != nil)
-        #expect(abs(expanding!.outerY - 170) < 0.01)
-        #expect(abs(expanding!.pageY - 0) < 0.01)
-    }
-
-    @Test func `Pull toward top does not apply to other drags`() {
-        #expect(ScrollRules.pullTowardTop(
-            fingerDown: 40, outerStartY: 80, pageStartY: 100, pageTopY: 0, maxStickyOffset: 200
-        ) == nil)
-        #expect(ScrollRules.pullTowardTop(
-            fingerDown: 40, outerStartY: 200, pageStartY: 0, pageTopY: 0, maxStickyOffset: 200
-        ) == nil)
-        #expect(ScrollRules.pullTowardTop(
-            fingerDown: -20, outerStartY: 200, pageStartY: 100, pageTopY: 0, maxStickyOffset: 200
-        ) == nil)
+        #expect(abs(takeover - (-60)) < 0.01)
     }
 
     @Test func `page-top takeover keeps the leftover pull on the header`() {
