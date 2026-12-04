@@ -135,7 +135,8 @@ struct SlidePagerViewControllerTests {
         pager.view.layoutIfNeeded()
     }
 
-    @Test func `Initial selection and sticky state`() {
+    @Test("Initial selection and sticky state")
+    func initialSelectionAndStickyState() {
         let pager = makePager()
         load(pager)
 
@@ -145,7 +146,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.pages.count == 3)
     }
 
-    @Test func `Programmatic select notifies the delegate`() {
+    @Test("Programmatic select notifies the delegate")
+    func programmaticSelectNotifiesDelegate() {
         let pager = makePager()
         load(pager)
 
@@ -157,7 +159,8 @@ struct SlidePagerViewControllerTests {
         #expect(recorder.transitions == [2])
     }
 
-    @Test func `Selecting the same page is a no-op`() {
+    @Test("Selecting the same page is a no-op")
+    func selectingSamePageIsNoOp() {
         let pager = makePager()
         load(pager)
         let recorder = DelegateRecorder()
@@ -169,7 +172,8 @@ struct SlidePagerViewControllerTests {
         #expect(recorder.transitions.isEmpty)
     }
 
-    @Test func `Sticky state changes fire the delegate`() {
+    @Test("Sticky state changes fire the delegate")
+    func stickyStateChangesFireDelegate() {
         let pager = makePager()
         load(pager)
 
@@ -186,7 +190,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.stickyState == .expanded)
     }
 
-    @Test func `Expanded header pins page scrolling`() {
+    @Test("Expanded header pins page scrolling")
+    func expandedHeaderPinsPageScrolling() {
         let pager = makePager()
         load(pager)
 
@@ -199,7 +204,8 @@ struct SlidePagerViewControllerTests {
         #expect(abs(page.tableView.contentOffset.y) < ScrollRules.epsilon + 0.1)
     }
 
-    @Test func `Collapsed header lets the page scroll`() {
+    @Test("Collapsed header lets the page scroll")
+    func collapsedHeaderLetsPageScroll() {
         let pager = makePager()
         load(pager)
 
@@ -214,7 +220,8 @@ struct SlidePagerViewControllerTests {
         #expect(abs(pager.outerScrollView.contentOffset.y - 200) < ScrollRules.epsilon + 0.1)
     }
 
-    @Test func `Outer content extends by the header height`() {
+    @Test("Outer content extends by the header height")
+    func outerContentExtendsByHeaderHeight() {
         let pager = makePager()
         load(pager)
 
@@ -224,7 +231,8 @@ struct SlidePagerViewControllerTests {
         )
     }
 
-    @Test func `Expanded header page pan yields so the header can collapse`() {
+    @Test("Expanded header page pan yields so the header can collapse")
+    func expandedHeaderPagePanYieldsForCollapse() {
         let pager = makePager()
         load(pager)
         let page = pager.pages[0] as! TestListPage
@@ -237,7 +245,8 @@ struct SlidePagerViewControllerTests {
         )
     }
 
-    @Test func `Collapse pan covers the page controller`() {
+    @Test("Collapse pan covers the page controller")
+    func collapsePanCoversPageController() {
         let pager = makePager()
         load(pager)
         #expect(
@@ -246,7 +255,8 @@ struct SlidePagerViewControllerTests {
         )
     }
 
-    @Test func `Paging scroll view stays its own pan delegate`() throws {
+    @Test("Paging scroll view stays its own pan delegate")
+    func pagingScrollViewStaysOwnPanDelegate() throws {
         let pager = makePager()
         load(pager)
         let paging = try #require(
@@ -258,7 +268,8 @@ struct SlidePagerViewControllerTests {
         #expect(!paging.delaysContentTouches)
     }
 
-    @Test func `Paging scroll view tracks with the outer pan`() throws {
+    @Test("Paging scroll view tracks with the outer pan")
+    func pagingScrollViewTracksWithOuterPan() throws {
         let pager = makePager()
         load(pager)
 
@@ -280,7 +291,8 @@ struct SlidePagerViewControllerTests {
         #expect(pagingScrollView.isScrollEnabled)
     }
 
-    @Test func `A vertical paging offset cannot shift the page`() throws {
+    @Test("A vertical paging offset cannot shift the page")
+    func verticalPagingOffsetCannotShiftPage() throws {
         let pager = makePager()
         load(pager)
         let paging = try #require(
@@ -296,14 +308,16 @@ struct SlidePagerViewControllerTests {
         #expect(abs(after - before) < 1)
     }
 
-    @Test func `A coordinated page scroll view does not delay the second drag`() {
+    @Test("A coordinated page scroll view does not delay the second drag")
+    func coordinatedPageScrollViewDoesNotDelaySecondDrag() {
         let pager = makePager()
         load(pager)
         let page = pager.pages[0] as! TestListPage
         #expect(!page.tableView.delaysContentTouches)
     }
 
-    @Test func `Outer pan recognizes simultaneously with the page pan`() {
+    @Test("Outer pan recognizes simultaneously with the page pan")
+    func outerPanRecognizesSimultaneouslyWithPagePan() {
         let pager = makePager()
         load(pager)
         let page = pager.pages[0] as! TestListPage
@@ -320,7 +334,8 @@ struct SlidePagerViewControllerTests {
         )
     }
 
-    @Test func `Header height update preserves the pinned state`() {
+    @Test("Header height update preserves the pinned state")
+    func headerHeightUpdatePreservesPinnedState() {
         let pager = makePager()
         load(pager)
 
@@ -341,7 +356,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.stickyState == .collapsed)
     }
 
-    @Test func `Assigning pages reloads tabs and shows the replacement`() {
+    @Test("Assigning pages reloads tabs and shows the replacement")
+    func assigningPagesReloadsTabsAndShowsReplacement() {
         let bar = UnderlineTabBarView(titles: ["One", "Two", "Three"])
         let pager = SlidePagerViewController(
             header: UIView(),
@@ -365,7 +381,8 @@ struct SlidePagerViewControllerTests {
         #expect(bar.buttons.map(\.accessibilityLabel) == ["Replacement"])
     }
 
-    @Test func `Assigning selectedIndex configures the page from outside`() {
+    @Test("Assigning selectedIndex configures the page from outside")
+    func assigningSelectedIndexConfiguresPageFromOutside() {
         let pager = makePager()
         let recorder = DelegateRecorder()
         pager.delegate = recorder
@@ -385,7 +402,8 @@ struct SlidePagerViewControllerTests {
         #expect(recorder.transitions == [1])
     }
 
-    @Test func `Assigning stickyState scrolls the header`() {
+    @Test("Assigning stickyState scrolls the header")
+    func assigningStickyStateScrollsHeader() {
         let pager = makePager()
         load(pager)
         let recorder = DelegateRecorder()
@@ -409,7 +427,8 @@ struct SlidePagerViewControllerTests {
         #expect(abs(pager.outerScrollView.contentOffset.y) < 1)
     }
 
-    @Test func `Assigning stickyState before load is applied on layout`() {
+    @Test("Assigning stickyState before load is applied on layout")
+    func assigningStickyStateBeforeLoadAppliesOnLayout() {
         let pager = makePager()
         pager.stickyState = .collapsed
         #expect(pager.stickyState == .collapsed)
@@ -420,7 +439,8 @@ struct SlidePagerViewControllerTests {
         #expect(abs(pager.outerScrollView.contentOffset.y - 200) < 1)
     }
 
-    @Test func `Assigning header, tab bar, and header height configures the pager`() {
+    @Test("Assigning header, tab bar, and header height configures the pager")
+    func assigningHeaderTabBarAndHeightConfiguresPager() {
         let pager = makePager()
         load(pager)
 
@@ -441,7 +461,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.currentHeaderHeight == 80)
     }
 
-    @Test func `A subclass in another module can override open state`() {
+    @Test("A subclass in another module can override open state")
+    func subclassInAnotherModuleCanOverrideOpenState() {
         let pager = OverridingPager(
             header: UIView(),
             headerHeight: 200,
@@ -456,7 +477,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.pages[1] === extra)
     }
 
-    @Test func `No header means the tab bar pins immediately`() {
+    @Test("No header means the tab bar pins immediately")
+    func noHeaderPinsTabBarImmediately() {
         let pages = [TestListPage(title: "One"), TestListPage(title: "Two")]
         let pager = SlidePagerViewController(
             tabBar: UnderlineTabBarView(titles: ["One", "Two"]),
@@ -468,7 +490,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.stickyState == .collapsed)
     }
 
-    @Test func `Zero-argument init loads cleanly and accepts configuration later`() {
+    @Test("Zero-argument init loads cleanly and accepts configuration later")
+    func zeroArgumentInitLoadsCleanlyAndAcceptsLaterConfiguration() {
         let pager = SlidePagerViewController()
         load(pager)
 
@@ -500,7 +523,8 @@ struct SlidePagerViewControllerTests {
         #expect(recorder.transitions == [1])
     }
 
-    @Test func `Subclass can call super.init() with nothing and configure after super.viewDidLoad()`() {
+    @Test("Subclass can call super.init() with nothing and configure after super.viewDidLoad()")
+    func subclassConfiguresAfterSuperViewDidLoad() {
         let pager = SuperInitAfterLoadPager()
         load(pager)
 
@@ -514,7 +538,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.stickyState == .collapsed)
     }
 
-    @Test func `Subclass can call super.init() with nothing and configure before super.viewDidLoad()`() {
+    @Test("Subclass can call super.init() with nothing and configure before super.viewDidLoad()")
+    func subclassConfiguresBeforeSuperViewDidLoad() {
         let pager = SuperInitBeforeLoadPager(customLabel: "Home")
         load(pager)
 
@@ -526,7 +551,8 @@ struct SlidePagerViewControllerTests {
         #expect(bar?.buttons.map(\.accessibilityLabel) == ["Home", "Second"])
     }
 
-    @Test func `Subclass inheriting zero-argument init can be created with nothing`() {
+    @Test("Subclass inheriting zero-argument init can be created with nothing")
+    func subclassInheritingZeroArgumentInitCanBeCreatedEmpty() {
         let pager = OverridingPager()
         pager.pages = [TestListPage(title: "Inherited")]
         load(pager)
@@ -536,7 +562,8 @@ struct SlidePagerViewControllerTests {
         #expect(pager.selectedIndex == 0)
     }
 
-    @Test func `Touching the collapse pan fires touch-down before pan begins`() throws {
+    @Test("Touching the collapse pan fires touch-down before pan begins")
+    func touchingCollapsePanFiresTouchDownBeforePanBegins() throws {
         let pan = HeaderCollapsePan()
         var touched = false
         pan.onTouchDown = { touched = true }

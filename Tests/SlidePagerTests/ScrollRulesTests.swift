@@ -26,13 +26,15 @@ struct ScrollRulesTests {
 
     // MARK: - outerMustHoldSticky
 
-    @Test func `Outer must hold sticky while page is below top`() {
+    @Test("Outer must hold sticky while page is below top")
+    func outerMustHoldStickyWhilePageBelowTop() {
         #expect(ScrollRules.outerMustHoldSticky(
             pageOffsetY: 120, pageTopOffsetY: 0, outerOffsetY: 199, maxStickyOffset: 200
         ))
     }
 
-    @Test func `Outer is free when the page is at top`() {
+    @Test("Outer is free when the page is at top")
+    func outerIsFreeWhenPageAtTop() {
         #expect(!ScrollRules.outerMustHoldSticky(
             pageOffsetY: 0, pageTopOffsetY: 0, outerOffsetY: 199, maxStickyOffset: 200
         ))
@@ -42,13 +44,15 @@ struct ScrollRulesTests {
         ))
     }
 
-    @Test func `Outer is free when already at the sticky offset`() {
+    @Test("Outer is free when already at the sticky offset")
+    func outerIsFreeWhenAlreadyAtStickyOffset() {
         #expect(!ScrollRules.outerMustHoldSticky(
             pageOffsetY: 120, pageTopOffsetY: 0, outerOffsetY: 200, maxStickyOffset: 200
         ))
     }
 
-    @Test func `Outer must hold sticky respects page insets`() {
+    @Test("Outer must hold sticky respects page insets")
+    func outerMustHoldStickyRespectsPageInsets() {
         // A page with a top content inset of 88 rests at -88, not 0.
         #expect(ScrollRules.outerMustHoldSticky(
             pageOffsetY: 0, pageTopOffsetY: -88, outerOffsetY: 150, maxStickyOffset: 200
@@ -60,7 +64,8 @@ struct ScrollRulesTests {
 
     // MARK: - pagePanShouldBegin
 
-    @Test func `Page pan yields while the header is visible`() {
+    @Test("Page pan yields while the header is visible")
+    func pagePanYieldsWhileHeaderVisible() {
         #expect(!ScrollRules.pagePanShouldBegin(
             headerVisible: true, velocity: .zero, pageOffsetY: 0, pageTopY: 0
         ))
@@ -73,7 +78,8 @@ struct ScrollRulesTests {
         ))
     }
 
-    @Test func `Page pan yields a pull-down at top`() {
+    @Test("Page pan yields a pull-down at top")
+    func pagePanYieldsPullDownAtTop() {
         #expect(!ScrollRules.pagePanShouldBegin(
             headerVisible: false, velocity: CGPoint(x: 0, y: 30), pageOffsetY: 0, pageTopY: 0
         ))
@@ -88,7 +94,8 @@ struct ScrollRulesTests {
 
     // MARK: - transferDrag
 
-    @Test func `Transfer drag collapses the header before the page`() {
+    @Test("Transfer drag collapses the header before the page")
+    func transferDragCollapsesHeaderBeforePage() {
         let moved = ScrollRules.transferDrag(
             pageOffsetY: 40, pageStartY: 0, pageTopY: 0, outerStartY: 0, maxStickyOffset: 200
         )
@@ -102,7 +109,8 @@ struct ScrollRulesTests {
         #expect(abs(handedOff.pageY - 50) < 0.01)
     }
 
-    @Test func `Transfer drag expands the header on pull-down`() {
+    @Test("Transfer drag expands the header on pull-down")
+    func transferDragExpandsHeaderOnPullDown() {
         let expanded = ScrollRules.transferDrag(
             pageOffsetY: -30, pageStartY: 0, pageTopY: 0, outerStartY: 80, maxStickyOffset: 200
         )
@@ -112,7 +120,8 @@ struct ScrollRulesTests {
 
     // MARK: - coasting
 
-    @Test func `Coast distance decays in the finger direction`() {
+    @Test("Coast distance decays in the finger direction")
+    func coastDistanceDecaysInFingerDirection() {
         #expect(ScrollRules.coastDistance(velocity: 1000, decelerationRate: 0.998, time: 0) == 0)
 
         let opening = ScrollRules.coastDistance(velocity: 800, decelerationRate: 0.998, time: 0.25)
@@ -127,7 +136,8 @@ struct ScrollRulesTests {
 
     // MARK: - linkedOffsets
 
-    @Test func `Linked offsets are continuous across the boundary`() {
+    @Test("Linked offsets are continuous across the boundary")
+    func linkedOffsetsAreContinuousAcrossBoundary() {
         // Header collapsing, then the page continues at the same rate.
         let inHeader = ScrollRules.linkedOffsets(
             fingerDown: -40, outerStartY: 0, pageStartY: 0, pageTopY: 0, maxStickyOffset: 200
@@ -197,7 +207,8 @@ struct ScrollRulesTests {
         #expect(abs(takeover - (-60)) < 0.01)
     }
 
-    @Test func `page-top takeover keeps the leftover pull on the header`() {
+    @Test("page-top takeover keeps the leftover pull on the header")
+    func pageTopTakeoverKeepsLeftoverPullOnHeader() {
         let outer = ScrollRules.outerOffsetAtPageTopTakeover(
             fingerDown: 58.3, pageStartY: 51.3, pageTopY: 0, maxStickyOffset: 230
         )

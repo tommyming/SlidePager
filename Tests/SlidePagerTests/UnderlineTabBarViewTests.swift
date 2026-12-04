@@ -31,7 +31,8 @@ struct UnderlineTabBarViewTests {
         try #require(underlineView(in: bar)).frame.midX
     }
 
-    @Test func `Reload builds buttons and selects first`() {
+    @Test("Reload builds buttons and selects first")
+    func reloadBuildsButtonsAndSelectsFirst() {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         #expect(bar.buttons.count == 3)
         #expect(bar.selectedIndex == 0)
@@ -40,7 +41,8 @@ struct UnderlineTabBarViewTests {
         #expect(!bar.buttons[2].isSelected)
     }
 
-    @Test func `Set selected index updates selection`() {
+    @Test("Set selected index updates selection")
+    func setSelectedIndexUpdatesSelection() {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         bar.setSelectedIndex(2, animated: false)
         #expect(bar.selectedIndex == 2)
@@ -48,7 +50,8 @@ struct UnderlineTabBarViewTests {
         #expect(!bar.buttons[0].isSelected)
     }
 
-    @Test func `Reload tabs clamps selection`() {
+    @Test("Reload tabs clamps selection")
+    func reloadTabsClampsSelection() {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         bar.setSelectedIndex(2, animated: false)
         bar.reloadTabs(titles: ["Only"])
@@ -57,7 +60,8 @@ struct UnderlineTabBarViewTests {
         #expect(bar.buttons[0].isSelected)
     }
 
-    @Test func `Selection callback fires`() {
+    @Test("Selection callback fires")
+    func selectionCallbackFires() {
         let bar = makeLaidOutBar(titles: ["One", "Two"])
         var selected: Int?
         bar.onSelection = { selected = $0 }
@@ -65,7 +69,8 @@ struct UnderlineTabBarViewTests {
         #expect(selected == 1)
     }
 
-    @Test func `Transition progress follows between tabs`() throws {
+    @Test("Transition progress follows between tabs")
+    func transitionProgressFollowsBetweenTabs() throws {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         bar.setSelectedIndex(0, animated: false)
         let start = try underlineMidX(in: bar)
@@ -78,7 +83,8 @@ struct UnderlineTabBarViewTests {
         #expect(abs(mid - (start + end) / 2) < 1)
     }
 
-    @Test func `Initial underline sits under the first tab`() throws {
+    @Test("Initial underline sits under the first tab")
+    func initialUnderlineSitsUnderFirstTab() throws {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         let underline = try #require(underlineView(in: bar))
         #expect(!underline.isHidden)
@@ -87,14 +93,16 @@ struct UnderlineTabBarViewTests {
         #expect(abs(underline.frame.midX - firstMidX) < 1)
     }
 
-    @Test func `Leading packs tabs from the leading edge`() {
+    @Test("Leading packs tabs from the leading edge")
+    func leadingPacksTabsFromLeadingEdge() {
         let bar = makeLaidOutBar(titles: ["One", "Two"])
         bar.distribution = .leading
         bar.layoutIfNeeded()
         #expect(bar.buttons[1].frame.maxX < bar.bounds.width - 40)
     }
 
-    @Test func `Fill equally shares the bar width`() {
+    @Test("Fill equally shares the bar width")
+    func fillEquallySharesBarWidth() {
         let bar = makeLaidOutBar(titles: ["One", "Two", "Three"])
         bar.distribution = .fillEqually
         bar.layoutIfNeeded()
@@ -104,7 +112,8 @@ struct UnderlineTabBarViewTests {
         #expect(widths[0] > 60)
     }
 
-    @Test func `Preferred height is positive`() {
+    @Test("Preferred height is positive")
+    func preferredHeightIsPositive() {
         #expect(makeLaidOutBar(titles: ["One"]).preferredHeight > 0)
     }
 }

@@ -26,7 +26,8 @@ struct PagingIndicatorTrackerTests {
         )
     }
 
-    @Test func `a forward swipe follows the page it started on`() {
+    @Test("a forward swipe follows the page it started on")
+    func forwardSwipeFollowsStartPage() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
 
@@ -37,7 +38,8 @@ struct PagingIndicatorTrackerTests {
         #expect(almost == .follow(from: 0, to: 1, progress: 1))
     }
 
-    @Test func `selection updating before the recenter does not advance the indicator an extra tab`() {
+    @Test("selection updating before the recenter does not advance the indicator an extra tab")
+    func earlySelectionUpdateDoesNotDoubleAdvance() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width * 0.67, selected: 0, fingerDown: true)
@@ -56,7 +58,8 @@ struct PagingIndicatorTrackerTests {
         #expect(after == .unchanged)
     }
 
-    @Test func `a reverse swipe does not jump back an extra tab when selection settles early`() {
+    @Test("a reverse swipe does not jump back an extra tab when selection settles early")
+    func reverseSwipeDoesNotJumpBackExtraTab() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 2, interacting: false)
         _ = move(&tracker, offset: resting - width, selected: 2, fingerDown: true)
@@ -68,7 +71,8 @@ struct PagingIndicatorTrackerTests {
         #expect(jump == .recentered(from: 2))
     }
 
-    @Test func `recenter jump while finger is still down advances cleanly to the next page`() {
+    @Test("recenter jump while finger is still down advances cleanly to the next page")
+    func recenterJumpWhileFingerDownAdvancesCleanly() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
@@ -81,7 +85,8 @@ struct PagingIndicatorTrackerTests {
         #expect(next == .follow(from: 1, to: 2, progress: 0.5))
     }
 
-    @Test func `completed swipe recentering after deceleration ends does not report cancelled`() {
+    @Test("completed swipe recentering after deceleration ends does not report cancelled")
+    func completedSwipeRecenteringDoesNotReportCancelled() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
@@ -91,7 +96,8 @@ struct PagingIndicatorTrackerTests {
         #expect(settled == .resting)
     }
 
-    @Test func `a new finger after recenter starts from the settled page`() {
+    @Test("a new finger after recenter starts from the settled page")
+    func newFingerAfterRecenterStartsFromSettledPage() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
@@ -101,7 +107,8 @@ struct PagingIndicatorTrackerTests {
         #expect(next == .follow(from: 1, to: 2, progress: 0.5))
     }
 
-    @Test func `releasing back to the same page is not a recenter jump`() {
+    @Test("releasing back to the same page is not a recenter jump")
+    func releasingBackToSamePageIsNotRecenterJump() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width * 0.4, selected: 0, fingerDown: true)
@@ -115,7 +122,8 @@ struct PagingIndicatorTrackerTests {
         #expect(abs(progress - 0.05) < 0.001)
     }
 
-    @Test func `cancelled swipe returning to rest reports cancelled once`() {
+    @Test("cancelled swipe returning to rest reports cancelled once")
+    func cancelledSwipeReturningToRestReportsCancelledOnce() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width * 0.3, selected: 0, fingerDown: true)
@@ -129,7 +137,8 @@ struct PagingIndicatorTrackerTests {
         #expect(idle == .resting)
     }
 
-    @Test func `resting a full page away before recenter stays resting`() {
+    @Test("resting a full page away before recenter stays resting")
+    func restingFullPageAwayBeforeRecenterStaysResting() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width, selected: 0, fingerDown: true)
@@ -138,7 +147,8 @@ struct PagingIndicatorTrackerTests {
         #expect(settled == .resting)
     }
 
-    @Test func `in RTL swiping toward negative offset follows forward to the next page`() {
+    @Test("in RTL swiping toward negative offset follows forward to the next page")
+    func rtlSwipeTowardNegativeOffsetFollowsForward() {
         var tracker = PagingIndicatorTracker()
         _ = tracker.consume(
             offsetX: resting, oldOffsetX: nil, width: width,
@@ -169,7 +179,8 @@ struct PagingIndicatorTrackerTests {
         #expect(abs(progress - 0.4) < 0.001)
     }
 
-    @Test func `fast finger-down reversal near center does not report recentered`() {
+    @Test("fast finger-down reversal near center does not report recentered")
+    func fastFingerDownReversalNearCenterDoesNotReportRecentered() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
         _ = move(&tracker, offset: resting + width * 0.7, selected: 0, fingerDown: true)
@@ -184,7 +195,8 @@ struct PagingIndicatorTrackerTests {
         #expect(abs(progress - 0.02) < 0.001)
     }
 
-    @Test func `container resize re-seeds resting offset from the new width`() {
+    @Test("container resize re-seeds resting offset from the new width")
+    func containerResizeReseedsRestingOffset() {
         var tracker = PagingIndicatorTracker()
         _ = move(&tracker, offset: resting, selected: 0, interacting: false)
 

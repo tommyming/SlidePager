@@ -30,6 +30,11 @@ jobs:
           ')
           echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
 
+      - name: Boot selected simulator
+        run: |
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+
       - name: Run SlidePager package tests
         run: |
           xcodebuild test \
@@ -41,4 +46,5 @@ jobs:
           xcodebuild test \
             -project Example/SlidePagerDemoApp.xcodeproj \
             -scheme SlidePagerDemoApp \
-            -destination "id=$SIM_ID"
+            -destination "id=$SIM_ID" \
+            -parallel-testing-enabled NO
