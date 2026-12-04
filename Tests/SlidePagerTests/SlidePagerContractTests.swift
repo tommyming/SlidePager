@@ -861,4 +861,53 @@ struct SlidePagerContractTests {
         #expect(bar.selectedIndex == 1)
         #expect(close(underline.frame.midX, targetMidX, epsilon: 0.5))
     }
+
+    // MARK: - Public scrollView & UIRefreshControl
+
+    @Test("public scrollView exposes the outer scroll view and accepts a UIRefreshControl")
+    func publicScrollViewSupportsRefreshControl() {
+        let made = makePager()
+        load(made.pager)
+
+        let refreshControl = UIRefreshControl()
+        made.pager.scrollView.refreshControl = refreshControl
+
+        #expect(made.pager.scrollView === made.pager.outerScrollView)
+        #expect(made.pager.scrollView.refreshControl === refreshControl)
+    }
+
+    @Test("a headerless pager with a parent refreshControl allows pull-down at top")
+    func headerlessPagerWithParentRefreshControlAllowsPullDown() {
+        let made = makePager(header: nil, headerHeight: nil)
+        load(made.pager)
+        let page = made.pages[0]
+
+        // Without a parent refreshControl, headerless pager yields all vertical pans to the page.
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: 40)) == false)
+
+        // With a parent refreshControl attached, pulling down at page top routes to the outer scrollView.
+        made.pager.scrollView.refreshControl = UIRefreshControl()
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: 40)) == true)
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: -40)) == false)
+
+        // Once the page itself is scrolled down, pulling down stays with the page.
+        page.tableView.contentOffset = CGPoint(x: 0, y: 80)
+        #expect(made.pager.outerScrollView.allowsVerticalPan?(CGPoint(x: 0, y: 40)) == false)
+    }
+
+    @Test("expanded stickyState and header resizes preserve an active top inset")
+    func activeTopInsetPreservedOnExpandedAndHeaderResize() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+
+        // Simulate an active refreshControl top inset (-60 resting offset).
+        made.pager.scrollView.contentInset.top = 60
+        made.pager.stickyState = .expanded
+        #expect(close(made.pager.scrollView.contentOffset.y, -60))
+        #expect(made.pager.stickyState == .expanded)
+
+        // Changing header height while expanded keeps the -60 refresh offset intact.
+        made.pager.updateHeaderHeight(140, animated: false)
+        #expect(close(made.pager.scrollView.contentOffset.y, -60))
+    }
 }

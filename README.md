@@ -22,7 +22,7 @@ While the header is visible, vertical drags scroll the outer container. Once the
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tommyming/SlidePager", from: "1.1.1"),
+    .package(url: "https://github.com/tommyming/SlidePager", from: "1.2.0"),
 ],
 targets: [
     .target(
@@ -122,6 +122,7 @@ final class ProfileViewController: SlidePagerViewController {
 | `headerView` | Swaps the header view above the tab bar, or removes it when set to `nil`. |
 | `currentHeaderHeight` | Updates explicit header height without animation (see also `updateHeaderHeight(_:animated:)`). |
 | `tabBarView` | Replaces the tab bar, reloads titles from `pages`, and preserves the current selection. |
+| `scrollView` | Read-only outer vertical `UIScrollView` (e.g. attach a `UIRefreshControl` for pull-to-refresh). |
 | `delegate` | Sets the `SlidePagerDelegate` observer. |
 
 ## Observing state
