@@ -22,7 +22,7 @@ While the header is visible, vertical drags scroll the outer container. Once the
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tommyming/SlidePager", from: "1.2.0"),
+    .package(url: "https://github.com/tommyming/SlidePager", from: "1.3.0"),
 ],
 targets: [
     .target(
