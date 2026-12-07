@@ -109,6 +109,11 @@ open class SlidePagerViewController: UIViewController {
         }
     }
 
+    /// Whether horizontally scrollable views embedded inside pages (such as
+    /// carousels or compositional orthogonal sections) scroll freely and hand
+    /// off to page swiping at their leading/trailing edges. Defaults to `true`.
+    open var coordinatesNestedHorizontalScrollViews: Bool = true
+
     /// Whether tapping the currently selected tab automatically scrolls the
     /// active page to its top and expands the header. Defaults to `true`.
     open var scrollsToTopOnActiveTabTap: Bool = true
@@ -1016,7 +1021,17 @@ extension SlidePagerViewController: UIPageViewControllerDataSource, UIPageViewCo
 extension SlidePagerViewController {
     private func installPanCoordination() {
         if let paging = pagingScrollView() {
-            transitions.installPagingPanRelay(on: paging)
+            transitions.installPagingPanRelay(
+                on: paging,
+                host: PageTransitionCoordinator.PagingHost(
+                    isPagingEnabled: { [weak self] in self?.isPagingEnabled ?? true },
+                    coordinatesNestedHorizontalScrollViews: { [weak self] in
+                        self?.coordinatesNestedHorizontalScrollViews ?? true
+                    },
+                    selectedIndex: { [weak self] in self?.selectedIndex ?? 0 },
+                    pageCount: { [weak self] in self?.pages.count ?? 0 }
+                )
+            )
             transitions.observePagingScroll(on: paging) { [weak self] scrollView, oldOffsetX in
                 self?.pagingScrollViewDidScroll(scrollView, oldOffsetX: oldOffsetX)
             }

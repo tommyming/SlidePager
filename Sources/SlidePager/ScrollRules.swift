@@ -208,6 +208,48 @@ enum ScrollRules {
         return min(pageMaxY, max(pageTopY, pageOffsetY) + delta)
     }
 
+    /// Horizontal scroll geometry of a nested scroll view (e.g., a carousel or
+    /// compositional orthogonal section) inside a page.
+    struct NestedHorizontalContext: Equatable {
+        var offsetX: CGFloat
+        var minOffsetX: CGFloat
+        var maxOffsetX: CGFloat
+
+        var canScrollHorizontally: Bool {
+            maxOffsetX > minOffsetX + ScrollRules.epsilon
+        }
+    }
+
+    /// `true` when a nested horizontal scroll view should own a horizontal drag
+    /// (either because it still has room to scroll in that direction, or because
+    /// the outer pager has no adjacent page to switch to in that direction).
+    ///
+    /// `dx` is the horizontal drag direction in scroll-view coordinates:
+    /// negative (`dx < 0`) moves the finger left (increasing `offsetX` toward
+    /// `maxOffsetX`), and positive (`dx > 0`) moves the finger right (decreasing
+    /// `offsetX` toward `minOffsetX`).
+    static func nestedHorizontalShouldConsume(
+        dx: CGFloat,
+        nested: NestedHorizontalContext,
+        canPageDraggingLeft: Bool,
+        canPageDraggingRight: Bool
+    ) -> Bool {
+        guard nested.canScrollHorizontally else { return false }
+        if dx < -epsilon {
+            if nested.offsetX < nested.maxOffsetX - epsilon {
+                return true
+            }
+            return !canPageDraggingLeft
+        }
+        if dx > epsilon {
+            if nested.offsetX > nested.minOffsetX + epsilon {
+                return true
+            }
+            return !canPageDraggingRight
+        }
+        return true
+    }
+
     /// Target sticky state when a drag or coast finishes with snapping enabled,
     /// or `nil` when the header is already resting at `.expanded`/`.collapsed`
     /// or has no collapsible range.

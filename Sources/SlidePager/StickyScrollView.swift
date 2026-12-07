@@ -141,6 +141,15 @@ final class PanBeginPolicy: NSObject {
     }
 }
 
+/// Policy installed on a paging scroll view and consulted for any horizontally
+/// scrollable descendant `UIScrollView` (e.g., carousels or orthogonal sections).
+final class NestedHorizontalPolicy: NSObject {
+    let shouldBegin: (UIScrollView, UIPanGestureRecognizer) -> Bool
+    init(_ shouldBegin: @escaping (UIScrollView, UIPanGestureRecognizer) -> Bool) {
+        self.shouldBegin = shouldBegin
+    }
+}
+
 enum StickyPanBypass {
     static let collapsePanName = "SlidePager.headerCollapse"
     @MainActor private static var hookedFailureClasses = Set<ObjectIdentifier>()
@@ -149,6 +158,7 @@ enum StickyPanBypass {
     // Address is the associated-object key. The stored 0 is never written.
     // The gesture hook reads it synchronously, so it cannot hop to the main actor.
     nonisolated(unsafe) private static var policyKey: UInt8 = 0
+    nonisolated(unsafe) private static var nestedHorizontalPolicyKey: UInt8 = 0
     private typealias FailureIMP = @convention(c) (Any, Selector, UIGestureRecognizer) -> Bool
     private typealias ShouldBeginIMP = @convention(c) (Any, Selector, UIGestureRecognizer) -> Bool
 
@@ -179,6 +189,34 @@ enum StickyPanBypass {
     @MainActor
     static func clearPolicy(on scrollView: UIScrollView) {
         objc_setAssociatedObject(scrollView, &policyKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    /// Associates a nested horizontal pan-begin policy with `pagingScrollView`.
+    /// Descendant horizontal scroll views consult it automatically so carousels
+    /// scroll freely and yield cleanly to paging at their leading/trailing edges.
+    @MainActor
+    static func setNestedHorizontalPolicy(
+        on pagingScrollView: UIScrollView,
+        _ shouldBegin: @escaping (UIScrollView, UIPanGestureRecognizer) -> Bool
+    ) {
+        objc_setAssociatedObject(
+            pagingScrollView,
+            &nestedHorizontalPolicyKey,
+            NestedHorizontalPolicy(shouldBegin),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+        hookShouldBegin(UIScrollView.self)
+    }
+
+    @MainActor
+    static func clearNestedHorizontalPolicy(on pagingScrollView: UIScrollView) {
+        objc_setAssociatedObject(pagingScrollView, &nestedHorizontalPolicyKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    @MainActor
+    static func ensureShouldBeginHooked(for scrollView: UIScrollView) {
+        hookShouldBegin(UIScrollView.self)
+        hookShouldBeginHierarchy(startingAt: type(of: scrollView))
     }
 
     @MainActor
@@ -231,10 +269,22 @@ enum StickyPanBypass {
         let block: @convention(block) (Any, UIGestureRecognizer) -> Bool = { object, gesture in
             if let scrollView = object as? UIScrollView,
                gesture === scrollView.panGestureRecognizer,
-               let policy = objc_getAssociatedObject(scrollView, &policyKey) as? PanBeginPolicy,
-               let pan = gesture as? UIPanGestureRecognizer,
-               !policy.shouldBegin(pan) {
-                return false
+               let pan = gesture as? UIPanGestureRecognizer {
+                if let policy = objc_getAssociatedObject(scrollView, &policyKey) as? PanBeginPolicy,
+                   !policy.shouldBegin(pan) {
+                    return false
+                }
+                var ancestor = scrollView.superview
+                while let candidate = ancestor {
+                    if let paging = candidate as? UIScrollView,
+                       let nestedPolicy = objc_getAssociatedObject(paging, &nestedHorizontalPolicyKey) as? NestedHorizontalPolicy {
+                        if !nestedPolicy.shouldBegin(scrollView, pan) {
+                            return false
+                        }
+                        break
+                    }
+                    ancestor = candidate.superview
+                }
             }
             return original(object, selector, gesture)
         }

@@ -40,14 +40,31 @@ final class PageTransitionCoordinator {
         case settle(index: Int)
     }
 
+    struct PagingHost {
+        let isPagingEnabled: () -> Bool
+        let coordinatesNestedHorizontalScrollViews: () -> Bool
+        let selectedIndex: () -> Int
+        let pageCount: () -> Int
+    }
+
     private(set) var state: State = .idle
     private var nextToken: Int = 0
     var indicator = PagingIndicatorTracker()
 
     private var pagingOffsetObservation: NSKeyValueObservation?
     private weak var configuredPagingScrollView: UIScrollView?
+    private var pagingHost: PagingHost?
     private var onPagingScroll: ((UIScrollView, CGFloat?) -> Void)?
     private var isClampingPagingOffset = false
+
+    deinit {
+        MainActor.assumeIsolated {
+            if let paging = configuredPagingScrollView {
+                StickyPanBypass.clearPolicy(on: paging)
+                StickyPanBypass.clearNestedHorizontalPolicy(on: paging)
+            }
+        }
+    }
 
     var pendingTargetIndex: Int? { state.activeTarget }
 
@@ -114,16 +131,58 @@ final class PageTransitionCoordinator {
 
     // MARK: - Paging scroll view observation & pan relay
 
-    func installPagingPanRelay(on paging: UIScrollView) {
+    func installPagingPanRelay(on paging: UIScrollView, host: PagingHost) {
+        pagingHost = host
         guard configuredPagingScrollView !== paging else { return }
         configuredPagingScrollView = paging
         let pan = paging.panGestureRecognizer
         // The scroll view must remain its pan's delegate. A policy consulted
-        // from gestureRecognizerShouldBegin yields vertical drags instead.
-        StickyPanBypass.setPolicy(on: paging) { pan in
+        // from gestureRecognizerShouldBegin yields vertical drags and lets
+        // nested horizontal scroll views (e.g. carousels) scroll before paging.
+        StickyPanBypass.setPolicy(on: paging) { [weak self, weak paging] pan in
             let velocity = pan.velocity(in: pan.view)
             let clearlyVertical = abs(velocity.y) > abs(velocity.x) && abs(velocity.y) > ScrollRules.epsilon
-            return !clearlyVertical
+            if clearlyVertical { return false }
+            guard let self,
+                  let paging,
+                  let host = self.pagingHost,
+                  host.coordinatesNestedHorizontalScrollViews()
+            else { return true }
+            let location = pan.location(in: paging)
+            guard let nested = Self.nestedHorizontalScrollView(at: location, in: paging) else {
+                return true
+            }
+            StickyPanBypass.ensureShouldBeginHooked(for: nested)
+            let translation = pan.translation(in: paging)
+            let dx = abs(velocity.x) > ScrollRules.epsilon ? velocity.x : translation.x
+            let directions = self.pagingDirections(in: paging, host: host)
+            let nestedConsumes = ScrollRules.nestedHorizontalShouldConsume(
+                dx: dx,
+                nested: ScrollViewMetrics.horizontalContext(of: nested),
+                canPageDraggingLeft: directions.canPageDraggingLeft,
+                canPageDraggingRight: directions.canPageDraggingRight
+            )
+            return !nestedConsumes
+        }
+        StickyPanBypass.setNestedHorizontalPolicy(on: paging) { [weak self, weak paging] scrollView, pan in
+            guard let self,
+                  let paging,
+                  let host = self.pagingHost,
+                  host.coordinatesNestedHorizontalScrollViews(),
+                  ScrollViewMetrics.canScrollHorizontally(scrollView)
+            else { return true }
+            let velocity = pan.velocity(in: scrollView)
+            let translation = pan.translation(in: scrollView)
+            let dx = abs(velocity.x) > ScrollRules.epsilon ? velocity.x : translation.x
+            let dy = abs(velocity.y) > ScrollRules.epsilon ? velocity.y : translation.y
+            guard abs(dx) > abs(dy), abs(dx) > ScrollRules.epsilon else { return true }
+            let directions = self.pagingDirections(in: paging, host: host)
+            return ScrollRules.nestedHorizontalShouldConsume(
+                dx: dx,
+                nested: ScrollViewMetrics.horizontalContext(of: scrollView),
+                canPageDraggingLeft: directions.canPageDraggingLeft,
+                canPageDraggingRight: directions.canPageDraggingRight
+            )
         }
         StickyPanBypass.install(for: pan)
         paging.isDirectionalLockEnabled = true
@@ -132,6 +191,36 @@ final class PageTransitionCoordinator {
         if #available(iOS 17.4, *) {
             paging.bouncesVertically = false
         }
+    }
+
+    static func nestedHorizontalScrollView(at point: CGPoint, in paging: UIScrollView) -> UIScrollView? {
+        var current = paging.hitTest(point, with: nil)
+        while let candidate = current, candidate !== paging {
+            if let scrollView = candidate as? UIScrollView,
+               ScrollViewMetrics.canScrollHorizontally(scrollView) {
+                return scrollView
+            }
+            current = candidate.superview
+        }
+        return nil
+    }
+
+    private func pagingDirections(
+        in paging: UIScrollView,
+        host: PagingHost
+    ) -> (canPageDraggingLeft: Bool, canPageDraggingRight: Bool) {
+        let count = host.pageCount()
+        guard host.isPagingEnabled(), count > 1 else {
+            return (false, false)
+        }
+        let index = host.selectedIndex()
+        let hasPrevious = index > 0
+        let hasNext = index < count - 1
+        let isRTL = paging.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        if isRTL {
+            return (canPageDraggingLeft: hasPrevious, canPageDraggingRight: hasNext)
+        }
+        return (canPageDraggingLeft: hasNext, canPageDraggingRight: hasPrevious)
     }
 
     func observePagingScroll(

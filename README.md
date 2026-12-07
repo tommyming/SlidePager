@@ -130,6 +130,7 @@ final class ProfileViewController: SlidePagerViewController {
 | `selectedIndex` | Switches pages without animation (out-of-range values ignored). Pre-load assignments set the initial page and tab. |
 | `selectPage(at:animated:)` | Programmatically switches pages, optionally animating. |
 | `isPagingEnabled` | Enables/disables interactive horizontal swipe paging while keeping tab taps and programmatic selection working. |
+| `coordinatesNestedHorizontalScrollViews` | Coordinates embedded horizontal scroll views (e.g. carousels or orthogonal collection sections) so they scroll freely before handing off to page swiping at their edges (`true` by default). |
 | `scrollsToTopOnActiveTabTap` | When `true` (default), tapping the already-selected tab scrolls the active page to top and expands the header. |
 | `scrollToTop(animated:)` | Scrolls the active page to its top resting offset and expands the header. |
 | `stickyState` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`. Pre-load assignments apply on first layout. |
@@ -158,7 +159,7 @@ func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: S
 
 ## Behavior & trade-offs
 
-- **Gesture ownership:** Vertical drags scroll the outer container while the header is visible, hand off seamlessly to the current page once pinned, and expand the header again when pulling down from the top of the page. Short or non-scrolling pages still collapse/expand the header and bounce vertically.
+- **Gesture ownership:** Vertical drags scroll the outer container while the header is visible, hand off seamlessly to the current page once pinned, and expand the header again when pulling down from the top of the page. Short or non-scrolling pages still collapse/expand the header and bounce vertically. Embedded horizontal scroll views (such as carousels or compositional orthogonal sections) scroll freely and hand off to page swiping at their leading/trailing edges.
 - **No snapping:** A partially collapsed header rests wherever you release it.
 - **Independent header & paging:** Horizontal swipes never move the header; incoming pages stay synced to the current collapse state while preserving individual scroll offsets when collapsed.
 - **Adaptive layout & platform support:** Derives all geometry from container bounds, trait collections, and safe-area insets (supporting rotation, Split View, Stage Manager, and dynamic nav bars), supports RTL layouts, and coordinates status-bar scroll-to-top (`scrollsToTop`) automatically.

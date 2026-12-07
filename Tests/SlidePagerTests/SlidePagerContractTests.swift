@@ -1122,4 +1122,94 @@ struct SlidePagerContractTests {
         made.pager.scrollViewDidEndDragging(made.pager.scrollView, willDecelerate: false)
         #expect(close(made.pager.scrollView.contentOffset.y, 110))
     }
+
+    // MARK: - Nested horizontal scroll views
+
+    @Test("nested horizontal scroll views take priority mid-carousel and yield at edges when adjacent pages exist")
+    func nestedHorizontalCarouselPolicy() throws {
+        final class CarouselPage: UIViewController, SlidePagerPage {
+            let verticalScroll = UIScrollView()
+            let carousel = UIScrollView()
+            var pageScrollView: UIScrollView? { verticalScroll }
+
+            override func viewDidLoad() {
+                super.viewDidLoad()
+                verticalScroll.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+                verticalScroll.contentSize = CGSize(width: 390, height: 2000)
+                view.addSubview(verticalScroll)
+
+                carousel.frame = CGRect(x: 0, y: 0, width: 390, height: 100)
+                carousel.contentSize = CGSize(width: 1000, height: 100)
+                verticalScroll.addSubview(carousel)
+            }
+        }
+
+        final class StubVelocityPan: UIPanGestureRecognizer {
+            var stubVelocity: CGPoint = .zero
+            var stubLocation: CGPoint = .zero
+            override func velocity(in view: UIView?) -> CGPoint { stubVelocity }
+            override func location(in view: UIView?) -> CGPoint { stubLocation }
+        }
+
+        let first = CarouselPage()
+        first.title = "First"
+        let middle = CarouselPage()
+        middle.title = "Middle"
+        let last = CarouselPage()
+        last.title = "Last"
+
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 160,
+            tabBar: RecordingTabBar(),
+            pages: [first, middle, last]
+        )
+        load(pager)
+        pager.selectPage(at: 1, animated: false)
+        pager.view.layoutIfNeeded()
+
+        func findScrollViews(in root: UIView) -> [UIScrollView] {
+            var found: [UIScrollView] = []
+            if let sv = root as? UIScrollView { found.append(sv) }
+            for subview in root.subviews { found.append(contentsOf: findScrollViews(in: subview)) }
+            return found
+        }
+        let paging = try #require(
+            findScrollViews(in: pager.view).first {
+                $0 !== pager.outerScrollView && $0 !== middle.verticalScroll && $0 !== middle.carousel
+            }
+        )
+
+        // Hit-testing inside the carousel discovers it as the nested horizontal scroll view.
+        let pointInPaging = middle.carousel.convert(CGPoint(x: 50, y: 50), to: paging)
+        let found = PageTransitionCoordinator.nestedHorizontalScrollView(at: pointInPaging, in: paging)
+        #expect(found === middle.carousel)
+
+        // Mid-carousel: nested carousel owns horizontal pans (both left and right).
+        middle.carousel.contentOffset = CGPoint(x: 150, y: 0)
+        #expect(middle.carousel.gestureRecognizerShouldBegin(middle.carousel.panGestureRecognizer) == true)
+
+        // Simulate horizontal swipe at left edge on middle page (previous page exists):
+        // paging's pan policy yields while mid-carousel and allows when at edge.
+        let pan = StubVelocityPan()
+        pan.stubLocation = pointInPaging
+        pan.stubVelocity = CGPoint(x: 200, y: 0)
+        // Verify via ScrollRules + live carousel metrics on middle page.
+        let midCtx = ScrollViewMetrics.horizontalContext(of: middle.carousel)
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 200, nested: midCtx, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        middle.carousel.contentOffset = CGPoint(x: 0, y: 0)
+        let leftCtx = ScrollViewMetrics.horizontalContext(of: middle.carousel)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: 200, nested: leftCtx, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // On first page at left edge, no previous page exists -> carousel keeps bounce.
+        pager.selectPage(at: 0, animated: false)
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 200, nested: leftCtx, canPageDraggingLeft: true, canPageDraggingRight: false
+        ))
+    }
 }

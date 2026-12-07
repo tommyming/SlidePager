@@ -108,4 +108,17 @@ final class SlidePagerDemoAppUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 4))
     }
+
+    func testNestedHorizontalCarouselScrollsWithoutSwitchingPage() {
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 5))
+        let carousel = app.collectionViews["demo.carousel"]
+        XCTAssertTrue(carousel.waitForExistence(timeout: 4))
+
+        // Swiping left on the carousel should scroll cards while staying on the List page.
+        let start = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        let end = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 3))
+    }
 }

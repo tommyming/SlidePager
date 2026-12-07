@@ -53,7 +53,7 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             background: UIColor.systemTeal.withAlphaComponent(0.22)
         )
         let primaryPages: [UIViewController] = [
-            DemoListPage(rows: 60, title: "List"),
+            DemoListPage(rows: 60, title: "List", showCarousel: true),
             DemoGridPage(itemCount: 120, title: "Grid"),
             DemoShortPage(title: "Short"),
             DemoListPage(rows: 12, title: "List 2"),
@@ -398,11 +398,14 @@ final class DemoHeaderView: UIView {
 final class DemoListPage: UIViewController, SlidePagerPage, UITableViewDataSource {
     let tableView = UITableView()
     private let rows: Int
+    private let showCarousel: Bool
+    private var carouselView: DemoHorizontalCarouselView?
 
     var pageScrollView: UIScrollView? { tableView }
 
-    init(rows: Int, title: String) {
+    init(rows: Int, title: String, showCarousel: Bool = false) {
         self.rows = rows
+        self.showCarousel = showCarousel
         super.init(nibName: nil, bundle: nil)
         self.title = title
     }
@@ -424,6 +427,20 @@ final class DemoListPage: UIViewController, SlidePagerPage, UITableViewDataSourc
         ])
         tableView.dataSource = self
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+
+        if showCarousel {
+            let carousel = DemoHorizontalCarouselView(frame: CGRect(x: 0, y: 0, width: 390, height: 108))
+            carouselView = carousel
+            tableView.tableHeaderView = carousel
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let carouselView, abs(carouselView.frame.width - tableView.bounds.width) > 0.5, tableView.bounds.width > 0 {
+            carouselView.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 108)
+            tableView.tableHeaderView = carouselView
+        }
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -437,6 +454,73 @@ final class DemoListPage: UIViewController, SlidePagerPage, UITableViewDataSourc
         configuration.secondaryText = "Keeps its own scroll position"
         cell.contentConfiguration = configuration
         cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+}
+
+/// Horizontal card carousel embedded inside `DemoListPage` to exercise
+/// nested horizontal scroll coordination alongside outer page swiping.
+private final class DemoHorizontalCarouselView: UIView, UICollectionViewDataSource {
+    private let collectionView: UICollectionView
+    private let palette: [UIColor] = [
+        .systemIndigo, .systemTeal, .systemOrange, .systemPink,
+        .systemBlue, .systemGreen, .systemPurple, .systemMint,
+    ]
+
+    override init(frame: CGRect) {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = CGSize(width: 132, height: 80)
+        layout.minimumLineSpacing = 12
+        layout.sectionInset = UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        super.init(frame: frame)
+
+        collectionView.backgroundColor = .clear
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.scrollsToTop = false
+        collectionView.accessibilityIdentifier = "demo.carousel"
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+        collectionView.dataSource = self
+        collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "card")
+        addSubview(collectionView)
+        NSLayoutConstraint.activate([
+            collectionView.topAnchor.constraint(equalTo: topAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        palette.count
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        cellForItemAt indexPath: IndexPath
+    ) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
+        cell.contentView.subviews.forEach { $0.removeFromSuperview() }
+        cell.contentView.backgroundColor = palette[indexPath.item % palette.count].withAlphaComponent(0.22)
+        cell.contentView.layer.cornerRadius = 12
+        cell.contentView.clipsToBounds = true
+
+        let label = UILabel()
+        label.text = "Card \(indexPath.item + 1)"
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.textColor = .label
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: cell.contentView.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+        ])
         return cell
     }
 }

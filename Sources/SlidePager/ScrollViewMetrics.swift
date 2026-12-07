@@ -32,4 +32,22 @@ enum ScrollViewMetrics {
             pin(scrollView, toY: top)
         }
     }
+
+    static func horizontalContext(of scrollView: UIScrollView) -> ScrollRules.NestedHorizontalContext {
+        let minX = -scrollView.adjustedContentInset.left
+        let maxX = max(
+            minX,
+            scrollView.contentSize.width - scrollView.bounds.width + scrollView.adjustedContentInset.right
+        )
+        return ScrollRules.NestedHorizontalContext(
+            offsetX: scrollView.contentOffset.x,
+            minOffsetX: minX,
+            maxOffsetX: maxX
+        )
+    }
+
+    static func canScrollHorizontally(_ scrollView: UIScrollView) -> Bool {
+        guard scrollView.isScrollEnabled else { return false }
+        return horizontalContext(of: scrollView).canScrollHorizontally
+    }
 }

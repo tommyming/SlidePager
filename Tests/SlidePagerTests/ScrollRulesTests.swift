@@ -235,4 +235,46 @@ struct ScrollRulesTests {
         #expect(ScrollRules.snapTarget(outerOffsetY: -60, maxStickyOffset: 200, minOuterOffset: -60, threshold: 0.5) == nil)
         #expect(ScrollRules.snapTarget(outerOffsetY: -20, maxStickyOffset: 200, minOuterOffset: -60, threshold: 0.5) == .expanded)
     }
+
+    // MARK: - nestedHorizontalShouldConsume
+
+    @Test("nested horizontal scroll views consume drags inside bounds and yield to paging at edges")
+    func nestedHorizontalScrollCoordinationRules() {
+        let mid = ScrollRules.NestedHorizontalContext(offsetX: 120, minOffsetX: 0, maxOffsetX: 400)
+        // Mid-carousel consumes both left and right drags even when adjacent pages exist.
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, nested: mid, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, nested: mid, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // At left edge (offsetX == 0): dragging right yields if pager can go right, else bounces.
+        let atLeft = ScrollRules.NestedHorizontalContext(offsetX: 0, minOffsetX: 0, maxOffsetX: 400)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, nested: atLeft, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, nested: atLeft, canPageDraggingLeft: true, canPageDraggingRight: false
+        ))
+        // Dragging left from left edge still scrolls carousel.
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, nested: atLeft, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // At right edge (offsetX == 400): dragging left yields if pager can go left, else bounces.
+        let atRight = ScrollRules.NestedHorizontalContext(offsetX: 400, minOffsetX: 0, maxOffsetX: 400)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, nested: atRight, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, nested: atRight, canPageDraggingLeft: false, canPageDraggingRight: true
+        ))
+
+        // Non-scrollable horizontal view never consumes.
+        let nonScrollable = ScrollRules.NestedHorizontalContext(offsetX: 0, minOffsetX: 0, maxOffsetX: 0)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, nested: nonScrollable, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+    }
 }
