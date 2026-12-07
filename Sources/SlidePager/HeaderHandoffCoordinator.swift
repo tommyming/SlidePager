@@ -44,6 +44,7 @@ final class HeaderHandoffCoordinator {
         let minOuterOffset: () -> CGFloat
         let onPanBegan: () -> Void
         let onPanEnded: () -> Void
+        let onGestureFinished: () -> Void
     }
 
     let collapsePan = HeaderCollapsePan(target: nil, action: nil)
@@ -220,10 +221,13 @@ final class HeaderHandoffCoordinator {
             }
         case .ended:
             let velocityY = pan.velocity(in: reference).y
-            if case .driving = state,
-               !isOuterInBounceRegion(),
-               abs(velocityY) >= ScrollRules.minimumCoastSpeed {
-                startCoast(fingerVelocity: velocityY)
+            if case .driving = state {
+                if !isOuterInBounceRegion(), abs(velocityY) >= ScrollRules.minimumCoastSpeed {
+                    startCoast(fingerVelocity: velocityY)
+                } else {
+                    endCollapsePan()
+                    host.onGestureFinished()
+                }
             } else {
                 endCollapsePan()
             }
@@ -325,6 +329,7 @@ final class HeaderHandoffCoordinator {
         let pageStuck = abs((host.currentPageScrollView()?.contentOffset.y ?? beforePage) - beforePage) < ScrollRules.epsilon
         if speed < ScrollRules.minimumCoastSpeed || (time > 0.05 && outerStuck && pageStuck) {
             stopCoast()
+            host.onGestureFinished()
         }
     }
 

@@ -218,4 +218,21 @@ struct ScrollRulesTests {
         )
         #expect(abs(stillInPage - 230) < 0.01)
     }
+
+    // MARK: - snapTarget
+
+    @Test("snapTarget resolves expanded or collapsed around threshold and ignores resting extremes")
+    func snapTargetResolvesAroundThreshold() {
+        #expect(ScrollRules.snapTarget(outerOffsetY: 0, maxStickyOffset: 200, threshold: 0.5) == nil)
+        #expect(ScrollRules.snapTarget(outerOffsetY: 200, maxStickyOffset: 200, threshold: 0.5) == nil)
+        #expect(ScrollRules.snapTarget(outerOffsetY: 50, maxStickyOffset: 0, threshold: 0.5) == nil)
+
+        #expect(ScrollRules.snapTarget(outerOffsetY: 90, maxStickyOffset: 200, threshold: 0.5) == .expanded)
+        #expect(ScrollRules.snapTarget(outerOffsetY: 100, maxStickyOffset: 200, threshold: 0.5) == .collapsed)
+        #expect(ScrollRules.snapTarget(outerOffsetY: 70, maxStickyOffset: 200, threshold: 0.3) == .collapsed)
+
+        // Respects negative minOuterOffset when refreshing.
+        #expect(ScrollRules.snapTarget(outerOffsetY: -60, maxStickyOffset: 200, minOuterOffset: -60, threshold: 0.5) == nil)
+        #expect(ScrollRules.snapTarget(outerOffsetY: -20, maxStickyOffset: 200, minOuterOffset: -60, threshold: 0.5) == .expanded)
+    }
 }

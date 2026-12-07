@@ -117,11 +117,16 @@ private final class ZeroHeightTabBar: UIView, SlidePagerTabBar {
 @MainActor
 private final class ContractRecorder: SlidePagerDelegate {
     var selections: [Int] = []
+    var reselections: [Int] = []
     var transitions: [Int] = []
     var states: [StickyState] = []
 
     func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int) {
         selections.append(index)
+    }
+
+    func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int) {
+        reselections.append(index)
     }
 
     func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int) {
@@ -960,5 +965,161 @@ struct SlidePagerContractTests {
 
         #expect(pager.pages.isEmpty)
         #expect(tabBar.reloadCalls.last == [])
+    }
+
+    // MARK: - Section 1: Active-tab re-tap, scrollToTop, reloadTabTitles, isPagingEnabled
+
+    @Test("re-tapping the active tab fires didReselectTabAt and optionally scrolls to top")
+    func activeTabRetapReselectsAndScrollsToTop() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+        let recorder = ContractRecorder()
+        made.pager.delegate = recorder
+
+        made.pager.stickyState = .collapsed
+        made.pages[0].tableView.setContentOffset(CGPoint(x: 0, y: 320), animated: false)
+
+        // Default scrollsToTopOnActiveTabTap == true resets page and header.
+        made.tabBar.onSelection?(0)
+        #expect(recorder.selections.isEmpty)
+        #expect(recorder.reselections == [0])
+        #expect(close(made.pages[0].tableView.contentOffset.y, 0))
+        #expect(close(made.pager.scrollView.contentOffset.y, 0))
+        #expect(made.pager.stickyState == .expanded)
+
+        // When scrollsToTopOnActiveTabTap == false, delegate fires without scrolling.
+        made.pager.scrollsToTopOnActiveTabTap = false
+        made.pager.stickyState = .collapsed
+        made.pages[0].tableView.setContentOffset(CGPoint(x: 0, y: 240), animated: false)
+
+        made.tabBar.onSelection?(0)
+        #expect(recorder.reselections == [0, 0])
+        #expect(close(made.pages[0].tableView.contentOffset.y, 240))
+        #expect(made.pager.stickyState == .collapsed)
+    }
+
+    @Test("scrollToTop resets active page and header while preserving active refresh inset")
+    func scrollToTopPreservesRefreshInset() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+
+        made.pager.scrollView.contentInset.top = 60
+        made.pager.stickyState = .collapsed
+        made.pages[0].tableView.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
+
+        made.pager.scrollToTop(animated: false)
+        #expect(close(made.pages[0].tableView.contentOffset.y, 0))
+        #expect(close(made.pager.scrollView.contentOffset.y, -60))
+        #expect(made.pager.stickyState == .expanded)
+    }
+
+    @Test("reloadTabTitles refreshes tab bar labels without resetting selection or page scroll")
+    func reloadTabTitlesPreservesState() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        load(made.pager)
+
+        made.pager.selectPage(at: 1, animated: false)
+        made.pager.stickyState = .collapsed
+        made.pages[1].tableView.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
+
+        made.pages[1].title = "Grid (42)"
+        made.pager.reloadTabTitles()
+
+        #expect(made.tabBar.reloadCalls.last == ["Feed", "Grid (42)", "About"])
+        #expect(made.pager.selectedIndex == 1)
+        #expect(close(made.pages[1].tableView.contentOffset.y, 180))
+    }
+
+    @Test("isPagingEnabled toggles horizontal paging scroll while preserving programmatic selection")
+    func isPagingEnabledTogglesSwipeScrolling() throws {
+        let made = makePager()
+        made.pager.isPagingEnabled = false
+        load(made.pager)
+
+        func findScrollViews(in root: UIView) -> [UIScrollView] {
+            var found: [UIScrollView] = []
+            if let sv = root as? UIScrollView { found.append(sv) }
+            for subview in root.subviews { found.append(contentsOf: findScrollViews(in: subview)) }
+            return found
+        }
+        let paging = try #require(
+            findScrollViews(in: made.pager.view).first {
+                $0 !== made.pager.outerScrollView && !($0 is UITableView)
+            }
+        )
+        #expect(!paging.isScrollEnabled)
+
+        // Programmatic selection still works when swipe paging is disabled.
+        made.pager.selectPage(at: 2, animated: false)
+        #expect(made.pager.selectedIndex == 2)
+
+        made.pager.isPagingEnabled = true
+        #expect(paging.isScrollEnabled)
+    }
+
+    // MARK: - Section 2: minimumHeaderHeight, stretchesHeaderOnPullDown, headerSnapBehavior
+
+    @Test("minimumHeaderHeight keeps a pinned strip and reduces collapsible range")
+    func minimumHeaderHeightReducesCollapsibleRange() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        made.pager.minimumHeaderHeight = 60
+        load(made.pager)
+
+        // Max outer offset is 200 - 60 = 140.
+        made.pager.stickyState = .collapsed
+        #expect(close(made.pager.scrollView.contentOffset.y, 140))
+        #expect(made.pager.stickyState == .collapsed)
+        #expect(close(made.pager.scrollView.contentSize.height, made.pager.view.bounds.height + 140))
+
+        // Updating minimumHeaderHeight while collapsed keeps the pinned state at the new max.
+        made.pager.minimumHeaderHeight = 80
+        #expect(close(made.pager.scrollView.contentOffset.y, 120))
+        #expect(made.pager.stickyState == .collapsed)
+    }
+
+    @Test("stretchesHeaderOnPullDown extends the header upward during top overscroll")
+    func stretchyHeaderExtendsOnOverscroll() {
+        let header = UIView()
+        let made = makePager(header: header, headerHeight: 200)
+        made.pager.stretchesHeaderOnPullDown = true
+        load(made.pager)
+
+        let restingHeight = header.frame.height
+        #expect(close(restingHeight, 200))
+
+        // Pull 50pt past the top resting offset.
+        made.pager.scrollView.setContentOffset(CGPoint(x: 0, y: -50), animated: false)
+        made.pager.view.layoutIfNeeded()
+        #expect(close(header.frame.height, 250))
+
+        // Disabling resets back to the normal height.
+        made.pager.stretchesHeaderOnPullDown = false
+        made.pager.view.layoutIfNeeded()
+        #expect(close(header.frame.height, 200))
+    }
+
+    @Test("headerSnapBehavior snaps partially collapsed headers when dragging finishes")
+    func headerSnapBehaviorSnapsOnDragEnd() {
+        let made = makePager(header: UIView(), headerHeight: 200)
+        made.pager.headerSnapBehavior = .nearest(threshold: 0.5)
+        load(made.pager)
+
+        // Release at 70% collapsed -> snaps to .collapsed (200).
+        made.pager.scrollView.setContentOffset(CGPoint(x: 0, y: 140), animated: false)
+        made.pager.scrollViewDidEndDragging(made.pager.scrollView, willDecelerate: false)
+        #expect(close(made.pager.scrollView.contentOffset.y, 200))
+        #expect(made.pager.stickyState == .collapsed)
+
+        // Release at 25% collapsed -> snaps to .expanded (0).
+        made.pager.scrollView.setContentOffset(CGPoint(x: 0, y: 50), animated: false)
+        made.pager.scrollViewDidEndDecelerating(made.pager.scrollView)
+        #expect(close(made.pager.scrollView.contentOffset.y, 0))
+        #expect(made.pager.stickyState == .expanded)
+
+        // With .none (default), partial release does not snap.
+        made.pager.headerSnapBehavior = .none
+        made.pager.scrollView.setContentOffset(CGPoint(x: 0, y: 110), animated: false)
+        made.pager.scrollViewDidEndDragging(made.pager.scrollView, willDecelerate: false)
+        #expect(close(made.pager.scrollView.contentOffset.y, 110))
     }
 }

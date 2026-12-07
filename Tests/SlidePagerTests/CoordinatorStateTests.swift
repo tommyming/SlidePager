@@ -95,6 +95,7 @@ struct CoordinatorStateTests {
         let outer = StickyScrollView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let hostView = UIView(frame: outer.bounds)
         let coordinator = HeaderHandoffCoordinator()
+        var gestureFinishedCount = 0
         coordinator.attach(
             to: hostView,
             host: HeaderHandoffCoordinator.Host(
@@ -104,7 +105,8 @@ struct CoordinatorStateTests {
                 maxStickyOffset: { 200 },
                 minOuterOffset: { 0 },
                 onPanBegan: {},
-                onPanEnded: {}
+                onPanEnded: {},
+                onGestureFinished: { gestureFinishedCount += 1 }
             )
         )
 
@@ -116,7 +118,8 @@ struct CoordinatorStateTests {
         #expect(!coordinator.isCoasting)
         #expect(!coordinator.isDriving)
 
-        // Valid flick velocity enters coasting and driving, then stops cleanly.
+        // Valid flick velocity enters coasting and driving, then stops cleanly
+        // without firing onGestureFinished for a programmatic stop.
         coordinator.startCoast(fingerVelocity: -400)
         #expect(coordinator.isCoasting)
         #expect(coordinator.isDriving)
@@ -124,6 +127,7 @@ struct CoordinatorStateTests {
         coordinator.stopCoast()
         #expect(!coordinator.isCoasting)
         #expect(!coordinator.isDriving)
+        #expect(gestureFinishedCount == 0)
     }
 
     @Test("handoff coordinator respects negative minOuterOffset for bounce detection and coasting")
@@ -142,7 +146,8 @@ struct CoordinatorStateTests {
                 maxStickyOffset: { 200 },
                 minOuterOffset: { -outer.adjustedContentInset.top },
                 onPanBegan: {},
-                onPanEnded: {}
+                onPanEnded: {},
+                onGestureFinished: {}
             )
         )
 
@@ -185,7 +190,8 @@ struct CoordinatorStateTests {
                 maxStickyOffset: { 200 },
                 minOuterOffset: { 0 },
                 onPanBegan: {},
-                onPanEnded: {}
+                onPanEnded: {},
+                onGestureFinished: {}
             )
         )
 

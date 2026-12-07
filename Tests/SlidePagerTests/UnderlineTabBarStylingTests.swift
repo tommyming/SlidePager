@@ -273,4 +273,73 @@ struct UnderlineTabBarStylingTests {
         bar.buttons[0].isHighlighted = false
         #expect(label.alpha == 1.0)
     }
+
+    @Test("underlineWidth supports automatic, fixed, content, and tab modes")
+    func underlineWidthModes() throws {
+        let bar = makeLaidOutBar(titles: ["Home", "Notifications"])
+        bar.setSelectedIndex(1, animated: false)
+        bar.layoutIfNeeded()
+
+        let autoWidth = try #require(underlineView(in: bar)).frame.width
+        #expect(abs(autoWidth - 28) < 0.5)
+
+        bar.underlineWidth = .fixed(44)
+        bar.layoutIfNeeded()
+        #expect(abs(try #require(underlineView(in: bar)).frame.width - 44) < 0.5)
+
+        bar.underlineWidth = .content(padding: 4)
+        bar.layoutIfNeeded()
+        let expectedContent = bar.buttons[1].contentWidth + 8
+        #expect(abs(try #require(underlineView(in: bar)).frame.width - expectedContent) < 0.5)
+
+        bar.underlineWidth = .tab(inset: 6)
+        bar.layoutIfNeeded()
+        let expectedTab = bar.buttons[1].bounds.width - 12
+        #expect(abs(try #require(underlineView(in: bar)).frame.width - expectedTab) < 0.5)
+    }
+
+    @Test("TabItem supports icons, attributed titles, live badges, and RTL layout")
+    func tabItemIconsBadgesAndAttributedTitles() throws {
+        let icon = UIImage(systemName: "star")
+        let selectedIcon = UIImage(systemName: "star.fill")
+        let attributed = NSAttributedString(
+            string: "Featured",
+            attributes: [.foregroundColor: UIColor.systemPurple]
+        )
+
+        let bar = UnderlineTabBarView(items: [
+            UnderlineTabBarView.TabItem(title: "Feed", image: icon, selectedImage: selectedIcon, badge: "9"),
+            UnderlineTabBarView.TabItem(attributedTitle: attributed),
+        ])
+        bar.badgeBackgroundColor = .systemGreen
+        bar.badgeTextColor = .black
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: bar.preferredHeight)
+        bar.layoutIfNeeded()
+
+        #expect(bar.buttons.count == 2)
+        #expect(bar.buttons[0].accessibilityLabel == "Feed, 9")
+        #expect(bar.buttons[1].accessibilityLabel == "Featured")
+
+        let firstIconView = try #require(bar.buttons[0].subviews.compactMap { $0 as? UIImageView }.first)
+        #expect(firstIconView.image == selectedIcon)
+        #expect(!firstIconView.isHidden)
+
+        // Clearing badge updates accessibilityLabel and shrinks intrinsic width.
+        let widthWithBadge = bar.buttons[0].intrinsicContentSize.width
+        bar.setBadge(nil, at: 0)
+        #expect(bar.buttons[0].accessibilityLabel == "Feed")
+        #expect(bar.buttons[0].intrinsicContentSize.width < widthWithBadge)
+
+        // Updating an item in place preserves selection and applies new title/badge.
+        bar.setItem(UnderlineTabBarView.TabItem(title: "Updates", badge: "12"), at: 1)
+        #expect(bar.buttons[1].accessibilityLabel == "Updates, 12")
+
+        // RTL places icon to the right of badge/title inside the button.
+        bar.semanticContentAttribute = .forceRightToLeft
+        bar.setBadge("4", at: 0)
+        bar.layoutIfNeeded()
+        let iconFrame = firstIconView.frame
+        let titleLabel = try #require(bar.buttons[0].subviews.compactMap { $0 as? UILabel }.first)
+        #expect(iconFrame.minX >= titleLabel.frame.maxX)
+    }
 }

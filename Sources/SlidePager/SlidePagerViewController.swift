@@ -96,6 +96,54 @@ open class SlidePagerViewController: UIViewController {
     /// `delegate` and `contentInsetAdjustmentBehavior`; avoid replacing them.
     public var scrollView: UIScrollView { outerScrollView }
 
+    /// Whether horizontal swipe gestures switch between pages.
+    ///
+    /// Setting this to `false` disables interactive horizontal swipes while
+    /// keeping tab taps and `selectPage(at:animated:)` working.
+    open var isPagingEnabled: Bool {
+        get { _isPagingEnabled }
+        set {
+            guard _isPagingEnabled != newValue else { return }
+            _isPagingEnabled = newValue
+            applyPagingEnabled()
+        }
+    }
+
+    /// Whether tapping the currently selected tab automatically scrolls the
+    /// active page to its top and expands the header. Defaults to `true`.
+    open var scrollsToTopOnActiveTabTap: Bool = true
+
+    /// Height of the header that stays pinned below the top safe area when
+    /// fully collapsed. Defaults to `0` (the header collapses completely).
+    open var minimumHeaderHeight: CGFloat {
+        get { _minimumHeaderHeight }
+        set {
+            let clamped = max(0, newValue)
+            guard abs(_minimumHeaderHeight - clamped) > ScrollRules.epsilon || (_minimumHeaderHeight != clamped && clamped == 0) else { return }
+            _minimumHeaderHeight = clamped
+            guard isViewLoaded, pageHostView.superview != nil, view.bounds.width > 0 else { return }
+            handoff.stopCoast()
+            applyStickyGeometry(preservingCollapse: true)
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            invariants.enforceInvariants()
+        }
+    }
+
+    /// When `true`, pulling past the expanded resting position stretches the
+    /// header view upward into the overscroll gap (hero/cover-image style).
+    /// Defaults to `false`.
+    open var stretchesHeaderOnPullDown: Bool = false {
+        didSet {
+            guard stretchesHeaderOnPullDown != oldValue else { return }
+            updateHeaderStretch()
+        }
+    }
+
+    /// Controls whether a partially collapsed header snaps to `.expanded` or
+    /// `.collapsed` after vertical dragging or coasting finishes. Defaults to `.none`.
+    open var headerSnapBehavior: HeaderSnapBehavior = .none
+
     // MARK: - Views
 
     /// The concrete outer scroll view (internal; public access goes through `scrollView`).
@@ -126,9 +174,13 @@ open class SlidePagerViewController: UIViewController {
 
     private var explicitHeaderHeight: CGFloat?
     private var resolvedHeaderHeight: CGFloat = 0
+    private var resolvedMaxStickyOffset: CGFloat = 0
+    private var _minimumHeaderHeight: CGFloat = 0
+    private var _isPagingEnabled = true
     private var contentViewHeight: NSLayoutConstraint!
     private var headerTop: NSLayoutConstraint!
     private var headerHeight: NSLayoutConstraint!
+    private var headerViewTop: NSLayoutConstraint?
     private var tabBarHeight: NSLayoutConstraint!
     private var pageHostHeight: NSLayoutConstraint!
 
@@ -263,6 +315,46 @@ open class SlidePagerViewController: UIViewController {
         transitionToPage(at: index, animated: animated, source: .programmatic)
     }
 
+    /// Scrolls the active page to its top resting offset and expands the header.
+    public func scrollToTop(animated: Bool) {
+        handoff.stopCoast()
+        let geometryReady = isViewLoaded && pageHostView.superview != nil && view.bounds.width > 0
+        guard geometryReady else {
+            setStickyState(.expanded, animated: false)
+            return
+        }
+        requestedStickyState = nil
+        let targetOuter = minOuterOffset
+        let page = currentPageScrollView
+        let targetPage = page.map { ScrollViewMetrics.topRestingOffset(of: $0) }
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+                if let page, let targetPage {
+                    page.contentOffset = CGPoint(x: page.contentOffset.x, y: targetPage)
+                }
+                self.outerScrollView.contentOffset = CGPoint(x: 0, y: targetOuter)
+                self.invariants.enforceInvariants()
+                self.updateHeaderStretch()
+            }
+        } else {
+            if let page, let targetPage {
+                ScrollViewMetrics.pin(page, toY: targetPage)
+            }
+            ScrollViewMetrics.pin(outerScrollView, toY: targetOuter)
+            invariants.enforceInvariants()
+            updateHeaderStretch()
+        }
+    }
+
+    /// Reloads tab bar titles from `pages` while keeping the current pages,
+    /// scroll positions, and selection intact.
+    public func reloadTabTitles() {
+        _tabBar.reloadTabs(titles: tabTitles(for: pages))
+        if pages.indices.contains(selectedIndex) {
+            _tabBar.setSelectedIndex(selectedIndex, animated: false)
+        }
+    }
+
     /// Scrolls the header to `state`, optionally animating.
     ///
     /// If the pager's geometry is not ready yet, the state is applied on the
@@ -390,12 +482,14 @@ open class SlidePagerViewController: UIViewController {
                 UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
                     self.outerScrollView.contentOffset = CGPoint(x: 0, y: target)
                     self.invariants.enforceInvariants()
+                    self.updateHeaderStretch()
                 }
                 return
             }
             outerScrollView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
         }
         invariants.enforceInvariants()
+        updateHeaderStretch()
     }
 
     private func setHeaderView(_ header: UIView?) {
@@ -500,18 +594,22 @@ open class SlidePagerViewController: UIViewController {
     }
 
     private func installHeaderView() {
+        headerViewTop = nil
         for subview in headerContainer.subviews {
             subview.removeFromSuperview()
         }
         guard let header = _headerView else { return }
         header.translatesAutoresizingMaskIntoConstraints = false
         headerContainer.addSubview(header)
+        let topConstraint = header.topAnchor.constraint(equalTo: headerContainer.topAnchor)
+        headerViewTop = topConstraint
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: headerContainer.topAnchor),
+            topConstraint,
             header.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor),
             header.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor),
         ])
+        updateHeaderStretch()
     }
 
     private func configureTabBar() {
@@ -590,7 +688,8 @@ open class SlidePagerViewController: UIViewController {
                 maxStickyOffset: { [weak self] in self?.maxStickyOffset ?? 0 },
                 minOuterOffset: { [weak self] in self?.minOuterOffset ?? 0 },
                 onPanBegan: { [weak self] in self?.observerRegistry.collapseDrag = nil },
-                onPanEnded: { [weak self] in self?.observerRegistry.collapseDrag = nil }
+                onPanEnded: { [weak self] in self?.observerRegistry.collapseDrag = nil },
+                onGestureFinished: { [weak self] in self?.snapHeaderIfNeeded() }
             )
         )
         installPanCoordination()
@@ -611,11 +710,12 @@ open class SlidePagerViewController: UIViewController {
         guard view.bounds.width > 0 else { return }
         let width = view.bounds.width
         let topInset = view.safeAreaInsets.top
+        let oldMax = resolvedMaxStickyOffset
         let newHeaderHeight = resolveHeaderHeight(width: width)
+        let effectiveMinHeader = _headerView != nil ? min(max(0, _minimumHeaderHeight), newHeaderHeight) : 0
         let tabHeight = max(0, _tabBar.preferredHeight)
-        let pageHostSize = max(0, view.bounds.height - topInset - tabHeight)
+        let pageHostSize = max(0, view.bounds.height - topInset - effectiveMinHeader - tabHeight)
 
-        let oldMax = resolvedHeaderHeight
         let offsetBefore = outerScrollView.contentOffset.y
 
         headerTop.constant = topInset
@@ -625,22 +725,25 @@ open class SlidePagerViewController: UIViewController {
         contentViewHeight.constant = topInset + newHeaderHeight + tabHeight + pageHostSize
 
         resolvedHeaderHeight = newHeaderHeight
+        let newMax = maxStickyOffset
+        resolvedMaxStickyOffset = newMax
 
-        // Keep the pinned state stable when the header height changes.
+        // Keep the pinned state stable when the collapsible range changes.
         // A zero previous range is not "pinned" — that is the first layout,
         // and treating it as pinned collapses the header before the user drags.
-        if preservingCollapse, abs(oldMax - newHeaderHeight) > ScrollRules.epsilon {
+        if preservingCollapse, abs(oldMax - newMax) > ScrollRules.epsilon {
             let target: CGFloat
             let wasPinned = oldMax > ScrollRules.epsilon && offsetBefore >= oldMax - ScrollRules.epsilon
             if wasPinned {
-                target = newHeaderHeight
+                target = newMax
             } else {
-                target = min(max(minOuterOffset, offsetBefore), newHeaderHeight)
+                target = min(max(minOuterOffset, offsetBefore), newMax)
             }
             if abs(target - offsetBefore) > ScrollRules.epsilon {
                 outerScrollView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
             }
         }
+        updateHeaderStretch()
     }
 
     private func resolveHeaderHeight(width: CGFloat) -> CGFloat {
@@ -658,17 +761,58 @@ open class SlidePagerViewController: UIViewController {
         return max(0, fitting)
     }
 
-    private var maxStickyOffset: CGFloat { max(0, resolvedHeaderHeight) }
+    private var effectiveMinimumHeaderHeight: CGFloat {
+        guard _headerView != nil else { return 0 }
+        return min(max(0, _minimumHeaderHeight), resolvedHeaderHeight)
+    }
+
+    private var maxStickyOffset: CGFloat {
+        max(0, resolvedHeaderHeight - effectiveMinimumHeaderHeight)
+    }
 
     /// Resting top offset of `outerScrollView` (0 normally, or negative when a
     /// `UIRefreshControl` is actively refreshing).
     private var minOuterOffset: CGFloat { -outerScrollView.adjustedContentInset.top }
+
+    private func updateHeaderStretch() {
+        guard isViewLoaded, stretchesHeaderOnPullDown, _headerView != nil else {
+            headerViewTop?.constant = 0
+            return
+        }
+        let overscroll = max(0, minOuterOffset - outerScrollView.contentOffset.y)
+        headerViewTop?.constant = -overscroll
+    }
+
+    private func snapHeaderIfNeeded() {
+        guard case .nearest(let threshold) = headerSnapBehavior else { return }
+        guard !handoff.isDriving, !handoff.isCoasting else { return }
+        guard let target = ScrollRules.snapTarget(
+            outerOffsetY: outerScrollView.contentOffset.y,
+            maxStickyOffset: maxStickyOffset,
+            minOuterOffset: minOuterOffset,
+            threshold: threshold
+        ) else { return }
+        setStickyState(target, animated: true)
+    }
+
+    private func applyPagingEnabled() {
+        pagingScrollView()?.isScrollEnabled = _isPagingEnabled
+    }
 
     // MARK: - Page transitions
 
     private enum TransitionSource { case tabBar, programmatic }
 
     private func tabBarDidSelect(_ index: Int) {
+        guard pages.indices.contains(index) else { return }
+        let activeTarget = transitions.pendingTargetIndex ?? selectedIndex
+        if index == activeTarget {
+            delegate?.slidePager(self, didReselectTabAt: index)
+            if scrollsToTopOnActiveTabTap {
+                scrollToTop(animated: true)
+            }
+            return
+        }
         transitionToPage(at: index, animated: true, source: .tabBar)
     }
 
@@ -876,6 +1020,7 @@ extension SlidePagerViewController {
             transitions.observePagingScroll(on: paging) { [weak self] scrollView, oldOffsetX in
                 self?.pagingScrollViewDidScroll(scrollView, oldOffsetX: oldOffsetX)
             }
+            paging.isScrollEnabled = _isPagingEnabled
         }
         if let current = currentPageScrollView {
             attachObservers(for: current)
@@ -935,10 +1080,16 @@ extension SlidePagerViewController: UIScrollViewDelegate {
 
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
         invariants.handleOuterScrollViewDidScroll(scrollView)
+        if scrollView === outerScrollView {
+            updateHeaderStretch()
+        }
     }
 
     public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         invariants.enforceInvariants()
+        if scrollView === outerScrollView {
+            updateHeaderStretch()
+        }
     }
 
     public func scrollViewWillEndDragging(
@@ -951,11 +1102,15 @@ extension SlidePagerViewController: UIScrollViewDelegate {
 
     public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         guard scrollView === outerScrollView else { return }
-        if !decelerate { invariants.applyPendingOvershoot() }
+        if !decelerate {
+            invariants.applyPendingOvershoot()
+            snapHeaderIfNeeded()
+        }
     }
 
     public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         guard scrollView === outerScrollView else { return }
         invariants.applyPendingOvershoot()
+        snapHeaderIfNeeded()
     }
 }

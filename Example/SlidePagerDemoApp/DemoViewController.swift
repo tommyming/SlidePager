@@ -133,7 +133,35 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
                 stickyAction("Halfway", state: .partiallyCollapsed(progress: 0.5)),
                 stickyAction("Collapsed", state: .collapsed),
             ]),
+            UIMenu(title: "Header options", children: [
+                UIAction(
+                    title: "Stretchy header",
+                    state: stretchesHeaderOnPullDown ? .on : .off
+                ) { [weak self] _ in
+                    self?.stretchesHeaderOnPullDown.toggle()
+                },
+                UIAction(
+                    title: "Minimum header (60pt)",
+                    state: minimumHeaderHeight > 0 ? .on : .off
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.minimumHeaderHeight = self.minimumHeaderHeight > 0 ? 0 : 60
+                },
+                UIAction(
+                    title: "Snap header",
+                    state: headerSnapBehavior != .none ? .on : .off
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.headerSnapBehavior = self.headerSnapBehavior == .none ? .nearest() : .none
+                },
+            ]),
             UIMenu(title: "Select page", children: selectPageActions()),
+            UIAction(title: "Scroll to top") { [weak self] _ in
+                self?.scrollToTop(animated: true)
+            },
+            UIAction(title: isPagingEnabled ? "Disable swipe paging" : "Enable swipe paging") { [weak self] _ in
+                self?.isPagingEnabled.toggle()
+            },
             UIAction(title: usingAlternatePages ? "Restore pages" : "Replace pages") { [weak self] _ in
                 self?.togglePages()
             },
@@ -245,12 +273,14 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
     private func applyTabStyle() {
         guard let bar = tabBarView as? UnderlineTabBarView else { return }
         bar.underlineColor = tabsRestyled ? .systemPink : .systemBlue
+        bar.underlineWidth = tabsRestyled ? .content(padding: 4) : .automatic
         bar.titleFont = tabsRestyled
             ? .systemFont(ofSize: 17, weight: .bold)
             : .systemFont(ofSize: 15, weight: .semibold)
         bar.tabTitleColor = tabsRestyled ? .systemOrange : .secondaryLabel
         bar.selectedTabTitleColor = tabsRestyled ? .systemPink : .label
         bar.distribution = tabsRestyled ? .fillEqually : .leading
+        bar.setBadge(tabsRestyled ? "3" : nil, at: 0)
     }
 
     private func toggleTabBar() {

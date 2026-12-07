@@ -75,6 +75,9 @@ final class PostsPage: UIViewController, SlidePagerPage {
 - **Fixed height:** Pass `headerHeight: 220` or assign `pager.currentHeaderHeight = 220`.
 - **Auto Layout height:** Pass `headerHeight: nil` (or call `updateHeaderHeight(nil, animated: false)`) to derive height from the header's fitting size.
 - **Dynamic updates:** Call `pager.updateHeaderHeight(320, animated: true)` at any time. A fully collapsed header stays collapsed; otherwise the current collapse offset is preserved and clamped to the new range.
+- **Minimum pinned height:** Set `pager.minimumHeaderHeight = 60` to keep a compact header strip pinned below the top safe area when collapsed (defaults to `0`).
+- **Stretchy header:** Set `pager.stretchesHeaderOnPullDown = true` to stretch the header upward into the overscroll gap when pulling past `.expanded`.
+- **Collapse snapping:** Set `pager.headerSnapBehavior = .nearest()` (or `.nearest(threshold: 0.4)`) to snap partially collapsed headers on release (defaults to `.none`).
 - **Headerless mode:** Omit the header with `SlidePagerViewController(tabBar:pages:)` or assign `pager.headerView = nil`. The tab bar pins immediately and scrollable pages retain native bouncing and `UIRefreshControl`.
 - **Pull-to-refresh:** Attach a `UIRefreshControl` directly to `pager.scrollView.refreshControl` to support pull-to-refresh across both headered and headerless pagers:
 
@@ -86,7 +89,7 @@ pager.scrollView.refreshControl = refresh
 
 ## Tab bars
 
-The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `underlineHeight`, `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`), `contentInsets`, `tabSpacing`, `separatorColor`, and `adjustsFontForContentSizeCategory` (Dynamic Type). Subclasses can also override `preferredHeight` (`46` by default) and `SlidePagerTabBar` methods.
+The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `underlineHeight`, `underlineWidth` (`.automatic`, `.fixed(_:)`, `.content(padding:)`, `.tab(inset:)`), `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, `badgeBackgroundColor`, `badgeTextColor`, `badgeFont`, `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`), `contentInsets`, `tabSpacing`, `separatorColor`, and `adjustsFontForContentSizeCategory` (Dynamic Type). Use `UnderlineTabBarView.TabItem` (`reloadTabs(items:)`, `setItem(_:at:)`, `setBadge(_:at:)`) for icons, badges, or attributed titles. Subclasses can also override `preferredHeight` (`46` by default) and `SlidePagerTabBar` methods.
 
 To use a custom tab bar, provide any `UIView` conforming to `SlidePagerTabBar`:
 
@@ -123,12 +126,19 @@ final class ProfileViewController: SlidePagerViewController {
 | Property / Method | Behavior |
 |---|---|
 | `pages` | Replaces child pages (including `[]` to clear) and reloads tab titles. Preserves or clamps `selectedIndex`. |
+| `reloadTabTitles()` | Reloads tab bar titles from `pages` without resetting displayed pages or scroll offsets. |
 | `selectedIndex` | Switches pages without animation (out-of-range values ignored). Pre-load assignments set the initial page and tab. |
 | `selectPage(at:animated:)` | Programmatically switches pages, optionally animating. |
+| `isPagingEnabled` | Enables/disables interactive horizontal swipe paging while keeping tab taps and programmatic selection working. |
+| `scrollsToTopOnActiveTabTap` | When `true` (default), tapping the already-selected tab scrolls the active page to top and expands the header. |
+| `scrollToTop(animated:)` | Scrolls the active page to its top resting offset and expands the header. |
 | `stickyState` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`. Pre-load assignments apply on first layout. |
 | `setStickyState(_:animated:)` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`, optionally animating (respects Reduce Motion). |
 | `headerView` | Swaps the header view above the tab bar, or removes it when set to `nil`. |
 | `currentHeaderHeight` | Updates explicit header height without animation (see also `updateHeaderHeight(_:animated:)`). |
+| `minimumHeaderHeight` | Height of the header that stays pinned below the top safe area when collapsed (`0` by default). |
+| `stretchesHeaderOnPullDown` | Stretches the header view upward when pulling past `.expanded` (`false` by default). |
+| `headerSnapBehavior` | `.none` (default) or `.nearest(threshold:)` to snap partially collapsed headers after drag/coast ends. |
 | `tabBarView` | Replaces the tab bar, reloads titles from `pages`, and preserves the current selection. |
 | `scrollView` | Read-only outer vertical `UIScrollView` (e.g. attach a `UIRefreshControl` for pull-to-refresh). |
 | `delegate` | Sets the `SlidePagerDelegate` observer. |
@@ -139,6 +149,7 @@ All `SlidePagerDelegate` methods are optional (default no-op implementations) an
 
 ```swift
 func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int)
+func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int)
 func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int)
 func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState)
 ```

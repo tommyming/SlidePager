@@ -90,4 +90,22 @@ final class SlidePagerDemoAppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["demo.toggleHeaderSize"].exists)
         XCTAssertTrue(app.staticTexts["List · collapsed"].waitForExistence(timeout: 3))
     }
+
+    func testActiveTabRetapScrollsCollapsedHeaderBackToExpanded() {
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 5))
+
+        let window = app.windows.firstMatch
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        lower.press(forDuration: 0.05, thenDragTo: upper)
+
+        XCTAssertTrue(app.staticTexts["List · collapsed"].waitForExistence(timeout: 4))
+
+        // Tapping the already-active List tab scrolls back to top and expands the header.
+        let listTab = app.buttons["List"]
+        XCTAssertTrue(listTab.waitForExistence(timeout: 3))
+        listTab.tap()
+
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 4))
+    }
 }

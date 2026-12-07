@@ -207,4 +207,23 @@ enum ScrollRules {
         guard delta > epsilon, pageMaxY > pageTopY + epsilon else { return nil }
         return min(pageMaxY, max(pageTopY, pageOffsetY) + delta)
     }
+
+    /// Target sticky state when a drag or coast finishes with snapping enabled,
+    /// or `nil` when the header is already resting at `.expanded`/`.collapsed`
+    /// or has no collapsible range.
+    static func snapTarget(
+        outerOffsetY: CGFloat,
+        maxStickyOffset: CGFloat,
+        minOuterOffset: CGFloat = 0,
+        threshold: CGFloat
+    ) -> StickyState? {
+        guard maxStickyOffset > epsilon else { return nil }
+        guard outerOffsetY > minOuterOffset + epsilon,
+              outerOffsetY < maxStickyOffset - epsilon else {
+            return nil
+        }
+        let clampedThreshold = min(max(threshold, 0), 1)
+        let progress = max(0, outerOffsetY) / maxStickyOffset
+        return progress >= clampedThreshold ? .collapsed : .expanded
+    }
 }

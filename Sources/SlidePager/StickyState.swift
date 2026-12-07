@@ -29,3 +29,13 @@ public enum StickyState: Equatable {
         return .partiallyCollapsed(progress: clamped / maxStickyOffset)
     }
 }
+
+/// How the header settles when a vertical drag or coast ends while partially
+/// collapsed.
+public enum HeaderSnapBehavior: Equatable {
+    /// No snapping: the header rests wherever the user releases it (default).
+    case none
+    /// Snaps to `.expanded` or `.collapsed` based on which side of `threshold`
+    /// (`0...1`, default `0.5`) the collapse progress is on.
+    case nearest(threshold: CGFloat = 0.5)
+}

@@ -59,6 +59,9 @@ public protocol SlidePagerDelegate: AnyObject {
     /// The user tapped a tab.
     func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int)
 
+    /// The user tapped the tab that is already selected.
+    func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int)
+
     /// A page transition (swipe, tab tap, or programmatic call) settled on a
     /// new page.
     func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int)
@@ -70,6 +73,7 @@ public protocol SlidePagerDelegate: AnyObject {
 
 public extension SlidePagerDelegate {
     func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int) {}
+    func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int) {}
     func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int) {}
     func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState) {}
 }
