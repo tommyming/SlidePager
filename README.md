@@ -144,6 +144,39 @@ final class ProfileViewController: SlidePagerViewController {
 | `scrollView` | Read-only outer vertical `UIScrollView` (e.g. attach a `UIRefreshControl` for pull-to-refresh). |
 | `delegate` | Sets the `SlidePagerDelegate` observer. |
 
+## SwiftUI
+
+`SlidePagerView` wraps `SlidePagerViewController` as a `UIViewControllerRepresentable`. SwiftUI `ScrollView` and `List` pages automatically discover their underlying `UIScrollView` for sticky-header coordination, and page instances (along with scroll positions) are preserved across SwiftUI updates using each `SlidePagerTab`'s stable `id`:
+
+```swift
+import SwiftUI
+import SlidePager
+
+struct ProfileScreen: View {
+    @State private var selectedIndex = 0
+    @State private var stickyState: StickyState = .expanded
+
+    var body: some View {
+        SlidePagerView(
+            headerHeight: 220,
+            tabs: [
+                SlidePagerTab(id: "posts", "Posts") { PostsSwiftUIView() },
+                SlidePagerTab(id: "media", "Media") { MediaSwiftUIView() },
+            ],
+            selectedIndex: $selectedIndex,
+            stickyState: $stickyState,
+            stretchesHeaderOnPullDown: true,
+            onRefresh: { await reloadProfile() }
+        ) {
+            ProfileHeaderSwiftUIView()
+        }
+        .ignoresSafeArea(edges: .bottom)
+    }
+}
+```
+
+Use `SlidePagerView(tabs: ...)` without a `header:` closure for headerless mode, `SlidePagerTab(id:item:content:)` for icons/badges/attributed titles, or `SlidePagerTab(viewController:)` to mix UIKit pages directly inside SwiftUI.
+
 ## Observing state
 
 All `SlidePagerDelegate` methods are optional (default no-op implementations) and delivered on `@MainActor`:
