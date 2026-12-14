@@ -96,6 +96,30 @@ private final class DelegateRecorder: SlidePagerDelegate {
     var selections: [Int] = []
     var transitions: [Int] = []
     var states: [StickyState] = []
+    var scrolledViews: [UIScrollView] = []
+    var dragBegins = 0
+    var dragEnds: [Bool] = []
+    var decelerations = 0
+
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView) {
+        scrolledViews.append(scrollView)
+    }
+
+    func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView) {
+        dragBegins += 1
+    }
+
+    func slidePager(
+        _ pager: SlidePagerViewController,
+        scrollViewDidEndDragging scrollView: UIScrollView,
+        willDecelerate decelerate: Bool
+    ) {
+        dragEnds.append(decelerate)
+    }
+
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView) {
+        decelerations += 1
+    }
 
     func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int) {
         selections.append(index)
@@ -188,6 +212,25 @@ struct SlidePagerViewControllerTests {
         // And expand again.
         pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 0), animated: false)
         #expect(pager.stickyState == .expanded)
+    }
+
+    @Test("Outer scroll view events are forwarded to the delegate")
+    func outerScrollEventsAreForwarded() {
+        let pager = makePager()
+        load(pager)
+        let recorder = DelegateRecorder()
+        pager.delegate = recorder
+
+        pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 50), animated: false)
+        #expect(recorder.scrolledViews.contains { $0 === pager.outerScrollView })
+        #expect(recorder.scrolledViews.allSatisfy { $0 === pager.outerScrollView })
+
+        pager.scrollViewWillBeginDragging(pager.outerScrollView)
+        pager.scrollViewDidEndDragging(pager.outerScrollView, willDecelerate: true)
+        pager.scrollViewDidEndDecelerating(pager.outerScrollView)
+        #expect(recorder.dragBegins == 1)
+        #expect(recorder.dragEnds == [true])
+        #expect(recorder.decelerations == 1)
     }
 
     @Test("Expanded header pins page scrolling")

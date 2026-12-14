@@ -1,5 +1,6 @@
 import UIKit
 import SlidePager
+import os
 
 /// A self-contained demo of `SlidePagerViewController`.
 ///
@@ -28,7 +29,11 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
     private var usingAlternatePages = false
     private var tabsRestyled = false
     private var usingCustomTabBar = false
-
+    private var scrollPhase = "idle"
+    private let log = Logger(subsystem: "SlidePagerDemo", category: "SlidePagerDelegate")
+    private var lastLoggedStickyName = ""
+    private var lastLoggedOffsetY: CGFloat = 0
+    private var outerOffsetY: CGFloat = 0
     public override init() {
         super.init()
         title = "SlidePager"
@@ -304,17 +309,75 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             ? (pages[selectedIndex].title ?? "Tab")
             : "—"
         let suffix = isRefreshingStatus ? " · Refreshing…" : ""
-        stateLabel.text = "\(title) · \(stickyState)\(suffix)"
+        stateLabel.text = "\(title) · \(stickyState)\(suffix)\nouter y=\(Int(outerOffsetY)) · \(scrollPhase)"
+        stateLabel.numberOfLines = 2
     }
 
     // MARK: - SlidePagerDelegate
 
+    public func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int) {
+        log.info("didSelectTabAt index=\(index)")
+    }
+
+    public func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int) {
+        log.info("didReselectTabAt index=\(index)")
+    }
+
     public func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState) {
+        // Fires continuously while collapsing; only log when the case changes.
+        let name = Self.stickyName(state)
+        if name != lastLoggedStickyName {
+            lastLoggedStickyName = name
+            log.info("didChangeStickyState -> \(name)")
+        }
         refreshStateLabel()
     }
 
     public func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int) {
+        log.info("didTransitionToPageAt index=\(index) title=\(pager.pages[index].title ?? "-")")
         refreshStateLabel()
+    }
+
+    // Outer vertical scroll view events forwarded by the pager.
+
+    public func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView) {
+        outerOffsetY = scrollView.contentOffset.y
+        // Throttled: log once the offset has moved 20pt since the last line.
+        if abs(outerOffsetY - lastLoggedOffsetY) >= 20 {
+            lastLoggedOffsetY = outerOffsetY
+            log.debug("scrollViewDidScroll y=\(Int(self.outerOffsetY))")
+        }
+        refreshStateLabel()
+    }
+
+    public func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView) {
+        scrollPhase = "dragging"
+        log.info("scrollViewWillBeginDragging y=\(Int(scrollView.contentOffset.y))")
+        refreshStateLabel()
+    }
+
+    public func slidePager(
+        _ pager: SlidePagerViewController,
+        scrollViewDidEndDragging scrollView: UIScrollView,
+        willDecelerate decelerate: Bool
+    ) {
+        scrollPhase = decelerate ? "decelerating" : "idle"
+        log.info("scrollViewDidEndDragging y=\(Int(scrollView.contentOffset.y)) willDecelerate=\(decelerate)")
+        refreshStateLabel()
+    }
+
+    public func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView) {
+        scrollPhase = "idle"
+        log.info("scrollViewDidEndDecelerating y=\(Int(scrollView.contentOffset.y))")
+        refreshStateLabel()
+    }
+
+    private static func stickyName(_ state: StickyState) -> String {
+        switch state {
+        case .expanded: "expanded"
+        case .collapsed: "collapsed"
+        case .partiallyCollapsed: "partiallyCollapsed"
+        }
     }
 }
 

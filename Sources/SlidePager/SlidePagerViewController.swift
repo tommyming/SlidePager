@@ -1091,12 +1091,14 @@ extension SlidePagerViewController: UIScrollViewDelegate {
         guard scrollView === outerScrollView else { return }
         handoff.outerScrollViewWillBeginDragging()
         observerRegistry.collapseDrag = nil
+        delegate?.slidePager(self, scrollViewWillBeginDragging: scrollView)
     }
 
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
         invariants.handleOuterScrollViewDidScroll(scrollView)
         if scrollView === outerScrollView {
             updateHeaderStretch()
+            delegate?.slidePager(self, scrollViewDidScroll: scrollView)
         }
     }
 
@@ -1121,11 +1123,13 @@ extension SlidePagerViewController: UIScrollViewDelegate {
             invariants.applyPendingOvershoot()
             snapHeaderIfNeeded()
         }
+        delegate?.slidePager(self, scrollViewDidEndDragging: scrollView, willDecelerate: decelerate)
     }
 
     public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         guard scrollView === outerScrollView else { return }
         invariants.applyPendingOvershoot()
         snapHeaderIfNeeded()
+        delegate?.slidePager(self, scrollViewDidEndDecelerating: scrollView)
     }
 }

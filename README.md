@@ -22,7 +22,7 @@ While the header is visible, vertical drags scroll the outer container. Once the
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tommyming/SlidePager", from: "1.3.0"),
+    .package(url: "https://github.com/tommyming/SlidePager", from: "1.4.0"),
 ],
 targets: [
     .target(
@@ -186,6 +186,12 @@ func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int)
 func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int)
 func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int)
 func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState)
+
+// Outer vertical scroll view only (page scroll views keep their own delegates)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView)
+func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDragging scrollView: UIScrollView, willDecelerate decelerate: Bool)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView)
 ```
 
 `didChangeStickyState` fires continuously during collapse/expand with `.expanded`, `.partiallyCollapsed(progress:)` (`0…1`, convenient for parallax effects), or `.collapsed`.

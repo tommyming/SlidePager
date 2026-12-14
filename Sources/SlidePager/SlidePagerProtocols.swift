@@ -69,6 +69,24 @@ public protocol SlidePagerDelegate: AnyObject {
     /// The sticky state changed. Fires continuously while the header collapses
     /// or expands, which makes it convenient for parallax effects.
     func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState)
+
+    /// The pager's outer vertical scroll view scrolled. Forwarded after the
+    /// pager has applied its own handling. Page scroll views are not forwarded;
+    /// they keep their own delegates.
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView)
+
+    /// The user is about to start dragging the outer vertical scroll view.
+    func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView)
+
+    /// The user stopped dragging the outer vertical scroll view.
+    func slidePager(
+        _ pager: SlidePagerViewController,
+        scrollViewDidEndDragging scrollView: UIScrollView,
+        willDecelerate decelerate: Bool
+    )
+
+    /// The outer vertical scroll view finished decelerating.
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView)
 }
 
 public extension SlidePagerDelegate {
@@ -76,4 +94,12 @@ public extension SlidePagerDelegate {
     func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int) {}
     func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int) {}
     func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState) {}
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView) {}
+    func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView) {}
+    func slidePager(
+        _ pager: SlidePagerViewController,
+        scrollViewDidEndDragging scrollView: UIScrollView,
+        willDecelerate decelerate: Bool
+    ) {}
+    func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView) {}
 }
