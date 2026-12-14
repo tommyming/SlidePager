@@ -16,6 +16,8 @@ import os
 public final class DemoViewController: SlidePagerViewController, SlidePagerDelegate {
 
     private let stateLabel = UILabel()
+    // Separate label so `stateLabel.text` stays exactly "<page> · <state>" for UI tests.
+    private let scrollLabel = UILabel()
     private let statePill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let refreshControl = UIRefreshControl()
     private var primaryHeader: DemoHeaderView?
@@ -114,10 +116,18 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
         stateLabel.textColor = .label
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        scrollLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        scrollLabel.textColor = .secondaryLabel
+        scrollLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        statePill.contentView.addSubview(scrollLabel)
         statePill.contentView.addSubview(stateLabel)
         view.addSubview(statePill)
         NSLayoutConstraint.activate([
-            stateLabel.topAnchor.constraint(equalTo: statePill.contentView.topAnchor, constant: 6),
+            scrollLabel.topAnchor.constraint(equalTo: statePill.contentView.topAnchor, constant: 6),
+            scrollLabel.leadingAnchor.constraint(equalTo: stateLabel.leadingAnchor),
+            scrollLabel.trailingAnchor.constraint(equalTo: statePill.contentView.trailingAnchor, constant: -12),
+            stateLabel.topAnchor.constraint(equalTo: scrollLabel.bottomAnchor, constant: 2),
             stateLabel.bottomAnchor.constraint(equalTo: statePill.contentView.bottomAnchor, constant: -6),
             stateLabel.leadingAnchor.constraint(equalTo: statePill.contentView.leadingAnchor, constant: 12),
             stateLabel.trailingAnchor.constraint(equalTo: statePill.contentView.trailingAnchor, constant: -12),
@@ -309,8 +319,8 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             ? (pages[selectedIndex].title ?? "Tab")
             : "—"
         let suffix = isRefreshingStatus ? " · Refreshing…" : ""
-        stateLabel.text = "\(title) · \(stickyState)\(suffix)\nouter y=\(Int(outerOffsetY)) · \(scrollPhase)"
-        stateLabel.numberOfLines = 2
+        stateLabel.text = "\(title) · \(stickyState)\(suffix)"
+        scrollLabel.text = "outer y=\(Int(outerOffsetY)) · \(scrollPhase)"
     }
 
     // MARK: - SlidePagerDelegate
