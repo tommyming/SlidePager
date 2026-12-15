@@ -48,3 +48,11 @@ jobs:
             -scheme SlidePagerDemoApp \
             -destination "id=$SIM_ID" \
             -parallel-testing-enabled NO
+
+      - name: Build and run SlidePagerSwiftUIDemo UI tests
+        run: |
+          xcodebuild test \
+            -project Example/SlidePagerSwiftUIDemo.xcodeproj \
+            -scheme SlidePagerSwiftUIDemo \
+            -destination "id=$SIM_ID" \
+            -parallel-testing-enabled NO

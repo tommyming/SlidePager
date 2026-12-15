@@ -146,36 +146,44 @@ final class ProfileViewController: SlidePagerViewController {
 
 ## SwiftUI
 
-`SlidePagerView` wraps `SlidePagerViewController` as a `UIViewControllerRepresentable`. SwiftUI `ScrollView` and `List` pages automatically discover their underlying `UIScrollView` for sticky-header coordination, and page instances (along with scroll positions) are preserved across SwiftUI updates using each `SlidePagerTab`'s stable `id`:
+On iOS 17+, use `SlidePager` with `@Observable` `SlidePagerModel` and `SlidePagerPageItem`. `SlidePager` uses native SwiftUI `ScrollView` paging and observation rather than UIKit hosting:
 
 ```swift
 import SwiftUI
 import SlidePager
 
 struct ProfileScreen: View {
-    @State private var selectedIndex = 0
-    @State private var stickyState: StickyState = .expanded
+    @State private var model = SlidePagerModel()
 
     var body: some View {
-        SlidePagerView(
+        SlidePager(
+            model: model,
             headerHeight: 220,
-            tabs: [
-                SlidePagerTab(id: "posts", "Posts") { PostsSwiftUIView() },
-                SlidePagerTab(id: "media", "Media") { MediaSwiftUIView() },
-            ],
-            selectedIndex: $selectedIndex,
-            stickyState: $stickyState,
-            stretchesHeaderOnPullDown: true,
             onRefresh: { await reloadProfile() }
         ) {
-            ProfileHeaderSwiftUIView()
+            ProfileHeaderView()
+        } pages: {
+            SlidePagerPageItem("Posts") {
+                LazyVStack {
+                    // Plain content; SlidePager wraps each page in a vertical ScrollView
+                }
+            }
+            SlidePagerPageItem("Media") {
+                MediaGridContent()
+            }
         }
-        .ignoresSafeArea(edges: .bottom)
     }
 }
 ```
 
-Use `SlidePagerView(tabs: ...)` without a `header:` closure for headerless mode, `SlidePagerTab(id:item:content:)` for icons/badges/attributed titles, or `SlidePagerTab(viewController:)` to mix UIKit pages directly inside SwiftUI.
+- **Page items:** `SlidePagerPageItem(_:id:content:)` defaults `id` to `AnyHashable(title)`. Pass plain content (such as `LazyVStack` or `VStack`) instead of a `ScrollView` or `List`, because `SlidePager` provides each page's vertical `ScrollView`. Use `SlidePagerPageItem(id:item:content:)` with `UnderlineTabBarView.TabItem` for tab icons and badges.
+- **Header & paging options:** Omit the `header:` closure (`SlidePager(model:tabBarHeight:isPagingEnabled:onRefresh:pages:)`) for headerless mode, set `tabBarHeight` (`46` by default), toggle `isPagingEnabled` (`true` by default) or `stretchesHeaderOnPullDown` (`true` by default), and provide an async `onRefresh` closure for pull-to-refresh.
+- **Model state & control:** `SlidePagerModel` exposes observable `selectedID`, `selectedIndex`, `stickyState`, `headerOffset`, `pullDistance`, and `pageProgress`, plus `select(_:animated:)`, `scrollToTop(animated:)`, and `setStickyState(_:animated:)`.
+- **iOS 17 vs. iOS 18+ alignment:** On iOS 18+, inactive pages sync to exact `headerOffset` values via `ScrollPosition`. On iOS 17, inactive pages align via `ScrollViewReader`, snapping partially collapsed headers to expanded or collapsed on tab switches.
+
+### iOS 15–16 (`SlidePagerView`)
+
+For iOS 15–16 targets—or when mixing UIKit `UIViewController` pages via `SlidePagerTab(viewController:)`—use `SlidePagerView` and `SlidePagerTab`. `SlidePagerView` wraps `SlidePagerViewController` in a `UIViewControllerRepresentable` and discovers the primary `UIScrollView` inside hosted SwiftUI `ScrollView` and `List` pages. On iOS 17+, `SlidePagerView`, `SlidePagerTab`, and `SlidePagerHostingPageController` are deprecated in favor of `SlidePager` and `SlidePagerModel`.
 
 ## Observing state
 
@@ -206,16 +214,24 @@ func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating 
 
 ## Demo & tests
 
-Open **`Example/SlidePagerDemoApp.xcodeproj`** in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties.
+- **`Example/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties.
+- **`Example/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app and its UI tests.
 
 From the command line (pick an available simulator from `xcrun simctl list devices available`):
 
 ```sh
-# Build the demo app
+# Build the UIKit demo app (iOS 15+)
 xcodebuild -project Example/SlidePagerDemoApp.xcodeproj \
     -scheme SlidePagerDemoApp \
     -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
     build
+
+# Run the native SwiftUI demo UI tests (iOS 17+)
+xcodebuild test \
+    -project Example/SlidePagerSwiftUIDemo.xcodeproj \
+    -scheme SlidePagerSwiftUIDemo \
+    -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+    -parallel-testing-enabled NO
 
 # Run the package test suite (UIKit requires an iOS Simulator destination)
 xcodebuild test \
