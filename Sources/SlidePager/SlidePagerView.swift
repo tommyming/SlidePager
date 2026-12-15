@@ -6,6 +6,7 @@ import UIKit
 /// vertical `UIScrollView` inside its hosted SwiftUI view hierarchy so SwiftUI
 /// `ScrollView` and `List` pages participate in `SlidePager` coordination.
 @MainActor
+@available(iOS, deprecated: 17, message: "Use SlidePager with SlidePagerModel for native SwiftUI on iOS 17+.")
 public final class SlidePagerHostingPageController<Content: View>: UIHostingController<Content>, SlidePagerPage {
     public var pageScrollView: UIScrollView? {
         Self.findPrimaryScrollView(in: view)
@@ -50,6 +51,7 @@ public final class SlidePagerHostingPageController<Content: View>: UIHostingCont
 /// Describes a single tab page for `SlidePagerView` (either a SwiftUI `View`
 /// or an existing UIKit `UIViewController`).
 @MainActor
+@available(iOS, deprecated: 17, message: "Use SlidePager with SlidePagerModel for native SwiftUI on iOS 17+.")
 public struct SlidePagerTab {
     public let id: AnyHashable
     public let title: String
@@ -132,6 +134,7 @@ public struct SlidePagerTab {
 /// controllers and their scroll positions are preserved across SwiftUI updates
 /// using each `SlidePagerTab`'s stable `id`.
 @MainActor
+@available(iOS, deprecated: 17, message: "Use SlidePager with SlidePagerModel for native SwiftUI on iOS 17+.")
 public struct SlidePagerView<Header: View>: UIViewControllerRepresentable {
     private let header: Header?
     private let headerHeight: CGFloat?
