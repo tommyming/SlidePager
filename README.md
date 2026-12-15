@@ -3,19 +3,25 @@
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ftommyming%2FSlidePager%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/tommyming/SlidePager)
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ftommyming%2FSlidePager%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/tommyming/SlidePager)
 
-A UIKit sticky-header container with three coordinated parts: a collapsible header, a sticky tab bar, and horizontally swipable pages hosted in a `UIPageViewController`.
+A sticky-header pager container for **UIKit (iOS 15+)** and **native SwiftUI (iOS 17+)** with three coordinated parts: a collapsible header, a sticky tab bar, and horizontally swipable pages.
 
 ```
 ┌──────────────────────────┐
 │  Header (collapses)      │   scrolls fully out of view
 │  Tab bar (sticky)        │   pins below the top safe-area inset
-│  Page 1 | Page 2 | …     │   UIPageViewController, horizontal swipe
+│  Page 1 | Page 2 | …     │   horizontal swipe paging
 └──────────────────────────┘
 ```
 
-While the header is visible, vertical drags scroll the outer container. Once the tab bar reaches its sticky stop, vertical drags seamlessly hand off to the current page. Horizontal swipes stay dedicated to paging.
+While the header is visible, vertical drags collapse it. Once the tab bar reaches its sticky stop, vertical drags scroll the active page. Horizontal swipes stay dedicated to paging.
 
-**Requirements:** iOS 15+ · Swift 6+ · Zero third-party dependencies
+**Requirements:** iOS 15+ (UIKit & `SlidePagerView`) · iOS 17+ (native SwiftUI `SlidePager`) · Swift 6+ · Zero third-party dependencies
+
+| Entry point | Framework & iOS | When to use |
+|---|---|---|
+| `SlidePagerViewController` | UIKit, iOS 15+ | Full-featured UIKit container hosting `UIViewController` pages (`SlidePagerPage`). |
+| `SlidePager` + `SlidePagerModel` | Native SwiftUI, iOS 17+ | Pure SwiftUI paging and `@Observable` state with no `UIHostingController` bridging. |
+| `SlidePagerView` | SwiftUI wrapper, iOS 15–16 | `UIViewControllerRepresentable` wrapper for iOS 15–16 or mixing UIKit `UIViewController` pages (deprecated on iOS 17+). |
 
 ## Installation
 
@@ -37,7 +43,7 @@ targets: [
 ]
 ```
 
-## Quick start
+## Quick start (UIKit)
 
 ```swift
 import SlidePager
@@ -147,9 +153,28 @@ final class ProfileViewController: SlidePagerViewController {
 | `scrollView` | Read-only outer vertical `UIScrollView` (e.g. attach a `UIRefreshControl` for pull-to-refresh). |
 | `delegate` | Sets the `SlidePagerDelegate` observer. |
 
+## Observing state (UIKit)
+
+All `SlidePagerDelegate` methods are optional (default no-op implementations) and delivered on `@MainActor`:
+
+```swift
+func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int)
+func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int)
+func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int)
+func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState)
+
+// Outer vertical scroll view only (page scroll views keep their own delegates)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView)
+func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDragging scrollView: UIScrollView, willDecelerate decelerate: Bool)
+func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView)
+```
+
+`didChangeStickyState` fires continuously during collapse/expand with `.expanded`, `.partiallyCollapsed(progress:)` (`0…1`, convenient for parallax effects), or `.collapsed`.
+
 ## SwiftUI
 
-On iOS 17+, use `SlidePager` with `@Observable` `SlidePagerModel` and `SlidePagerPageItem`. `SlidePager` uses native SwiftUI `ScrollView` paging and observation rather than UIKit hosting:
+On iOS 17+, use `SlidePager` with `@Observable` `SlidePagerModel` and `SlidePagerPageItem`. `SlidePager` uses native SwiftUI `ScrollView` paging and Observation rather than UIKit hosting:
 
 ```swift
 import SwiftUI
@@ -179,38 +204,20 @@ struct ProfileScreen: View {
 }
 ```
 
-- **Page items:** `SlidePagerPageItem(_:id:content:)` defaults `id` to `AnyHashable(title)`. Pass plain content (such as `LazyVStack` or `VStack`) instead of a `ScrollView` or `List`, because `SlidePager` provides each page's vertical `ScrollView`. Use `SlidePagerPageItem(id:item:content:)` with `UnderlineTabBarView.TabItem` for tab icons and badges.
+- **Do not nest a vertical `ScrollView` or `List` inside `SlidePagerPageItem`:** `SlidePager` already provides each page's vertical `ScrollView`, so pass plain content such as `LazyVStack`, `LazyVGrid`, or `VStack`. (`SlidePagerPageItem(_:id:content:)` defaults `id` to `AnyHashable(title)`; use `SlidePagerPageItem(id:item:content:)` with `UnderlineTabBarView.TabItem` for tab icons and badges.)
 - **Header & paging options:** Omit the `header:` closure (`SlidePager(model:tabBarHeight:isPagingEnabled:onRefresh:pages:)`) for headerless mode, set `tabBarHeight` (`46` by default), toggle `isPagingEnabled` (`true` by default) or `stretchesHeaderOnPullDown` (`true` by default), and provide an async `onRefresh` closure for pull-to-refresh.
 - **Model state & control:** `SlidePagerModel` exposes observable `selectedID`, `selectedIndex`, `stickyState`, `headerOffset`, `pullDistance`, and `pageProgress`, plus `select(_:animated:)`, `scrollToTop(animated:)`, and `setStickyState(_:animated:)`.
 - **iOS 17 vs. iOS 18+ alignment:** On iOS 18+, inactive pages sync to exact `headerOffset` values via `ScrollPosition`. On iOS 17, inactive pages align via `ScrollViewReader`, snapping partially collapsed headers to expanded or collapsed on tab switches.
+- **Differences from UIKit:** `minimumHeaderHeight`, `headerSnapBehavior`, custom `SlidePagerTabBar` views, and `SlidePagerDelegate` are currently UIKit-only (`SlidePagerViewController`). In native SwiftUI, observe `SlidePagerModel` directly instead of using a delegate.
 
 ### iOS 15–16 (`SlidePagerView`)
 
 For iOS 15–16 targets—or when mixing UIKit `UIViewController` pages via `SlidePagerTab(viewController:)`—use `SlidePagerView` and `SlidePagerTab`. `SlidePagerView` wraps `SlidePagerViewController` in a `UIViewControllerRepresentable` and discovers the primary `UIScrollView` inside hosted SwiftUI `ScrollView` and `List` pages. On iOS 17+, `SlidePagerView`, `SlidePagerTab`, and `SlidePagerHostingPageController` are deprecated in favor of `SlidePager` and `SlidePagerModel`.
 
-## Observing state
-
-All `SlidePagerDelegate` methods are optional (default no-op implementations) and delivered on `@MainActor`:
-
-```swift
-func slidePager(_ pager: SlidePagerViewController, didSelectTabAt index: Int)
-func slidePager(_ pager: SlidePagerViewController, didReselectTabAt index: Int)
-func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int)
-func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState)
-
-// Outer vertical scroll view only (page scroll views keep their own delegates)
-func slidePager(_ pager: SlidePagerViewController, scrollViewDidScroll scrollView: UIScrollView)
-func slidePager(_ pager: SlidePagerViewController, scrollViewWillBeginDragging scrollView: UIScrollView)
-func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDragging scrollView: UIScrollView, willDecelerate decelerate: Bool)
-func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating scrollView: UIScrollView)
-```
-
-`didChangeStickyState` fires continuously during collapse/expand with `.expanded`, `.partiallyCollapsed(progress:)` (`0…1`, convenient for parallax effects), or `.collapsed`.
-
 ## Behavior & trade-offs
 
 - **Gesture ownership:** Vertical drags scroll the outer container while the header is visible, hand off seamlessly to the current page once pinned, and expand the header again when pulling down from the top of the page. Short or non-scrolling pages still collapse/expand the header and bounce vertically. Embedded horizontal scroll views (such as carousels or compositional orthogonal sections) scroll freely and hand off to page swiping at their leading/trailing edges.
-- **No snapping:** A partially collapsed header rests wherever you release it.
+- **No snapping by default:** A partially collapsed header rests wherever you release it (`.none`). On `SlidePagerViewController`, opt in with `headerSnapBehavior = .nearest(threshold:)`.
 - **Independent header & paging:** Horizontal swipes never move the header; incoming pages stay synced to the current collapse state while preserving individual scroll offsets when collapsed.
 - **Adaptive layout & platform support:** Derives all geometry from container bounds, trait collections, and safe-area insets (supporting rotation, Split View, Stage Manager, and dynamic nav bars), supports RTL layouts, and coordinates status-bar scroll-to-top (`scrollsToTop`) automatically.
 - **Trade-offs:** Flick coasting continues across the header/page boundary in both directions; horizontal page swipes start below the tab bar; and child pages stay mounted in memory to preserve their scroll positions.
@@ -226,20 +233,20 @@ From the command line (pick an available simulator from `xcrun simctl list devic
 # Build the UIKit demo app (iOS 15+)
 xcodebuild -project Example/UIKitDemo/SlidePagerDemoApp.xcodeproj \
     -scheme SlidePagerDemoApp \
-    -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+    -destination 'platform=iOS Simulator,name=iPhone 17' \
     build
 
 # Run the native SwiftUI demo UI tests (iOS 17+)
 xcodebuild test \
     -project Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj \
     -scheme SlidePagerSwiftUIDemo \
-    -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+    -destination 'platform=iOS Simulator,name=iPhone 17' \
     -parallel-testing-enabled NO
 
 # Run the package test suite (UIKit requires an iOS Simulator destination)
 xcodebuild test \
     -scheme SlidePager \
-    -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
+    -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 ## License
