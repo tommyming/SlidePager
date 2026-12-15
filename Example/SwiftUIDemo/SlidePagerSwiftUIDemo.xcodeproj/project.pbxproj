@@ -134,7 +134,7 @@
 			mainGroup = AA0000000000000000000004;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				AA000000000000000000000E /* XCLocalSwiftPackageReference "../" */,
+				AA000000000000000000000E /* XCLocalSwiftPackageReference "../../" */,
 			);
 			productRefGroup = AA0000000000000000000005 /* Products */;
 			projectDirPath = "";
@@ -339,16 +339,16 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		AA000000000000000000000E /* XCLocalSwiftPackageReference "../" */ = {
+		AA000000000000000000000E /* XCLocalSwiftPackageReference "../../" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../;
+			relativePath = ../../;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		AA000000000000000000000C /* SlidePager */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = AA000000000000000000000E /* XCLocalSwiftPackageReference "../" */;
+			package = AA000000000000000000000E /* XCLocalSwiftPackageReference "../../" */;
 			productName = SlidePager;
 		};
 /* End XCSwiftPackageProductDependency section */

@@ -214,21 +214,21 @@ func slidePager(_ pager: SlidePagerViewController, scrollViewDidEndDecelerating 
 
 ## Demo & tests
 
-- **`Example/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties.
-- **`Example/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app and its UI tests.
+- **`Example/UIKitDemo/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties.
+- **`Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app and its UI tests.
 
 From the command line (pick an available simulator from `xcrun simctl list devices available`):
 
 ```sh
 # Build the UIKit demo app (iOS 15+)
-xcodebuild -project Example/SlidePagerDemoApp.xcodeproj \
+xcodebuild -project Example/UIKitDemo/SlidePagerDemoApp.xcodeproj \
     -scheme SlidePagerDemoApp \
     -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
     build
 
 # Run the native SwiftUI demo UI tests (iOS 17+)
 xcodebuild test \
-    -project Example/SlidePagerSwiftUIDemo.xcodeproj \
+    -project Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj \
     -scheme SlidePagerSwiftUIDemo \
     -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
     -parallel-testing-enabled NO
