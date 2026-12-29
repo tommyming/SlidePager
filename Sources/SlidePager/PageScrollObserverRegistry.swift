@@ -71,11 +71,23 @@ final class PageScrollObserverRegistry {
     /// any loaded scroll views from `previousPages` that may not have been observed).
     func detachAll(previousPages: [UIViewController]) {
         var scrollViews: [UIScrollView] = observations.compactMap(\.scrollView)
-        for page in previousPages where page.isViewLoaded {
+        func collectScrollViews(from page: UIViewController) {
+            guard page.isViewLoaded else { return }
             if let scrollView = (page as? SlidePagerPage)?.pageScrollView,
                !scrollViews.contains(where: { $0 === scrollView }) {
                 scrollViews.append(scrollView)
             }
+            if let childPVC = page as? UIPageViewController {
+                for subpage in childPVC.viewControllers ?? [] {
+                    collectScrollViews(from: subpage)
+                }
+            }
+            for child in page.children {
+                collectScrollViews(from: child)
+            }
+        }
+        for page in previousPages {
+            collectScrollViews(from: page)
         }
         for scrollView in scrollViews {
             StickyPanBypass.clearPolicy(on: scrollView)

@@ -63,6 +63,7 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
             DemoListPage(rows: 60, title: "List", showCarousel: true),
             DemoGridPage(itemCount: 120, title: "Grid"),
             DemoShortPage(title: "Short"),
+            DemoNestedPagerPage(title: "Deck"),
             DemoListPage(rows: 12, title: "List 2"),
         ]
         let alternatePages: [UIViewController] = [
@@ -710,5 +711,155 @@ final class DemoShortPage: UIViewController {
             label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
             label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
+    }
+}
+
+/// A horizontal `UIPageViewController` hosted directly as a child tab.
+/// Horizontal swipes navigate its inner sub-pages first and hand off to the
+/// outer `SlidePagerViewController` at the first and last sub-pages.
+final class DemoNestedPagerPage: UIPageViewController,
+    UIPageViewControllerDataSource,
+    UIPageViewControllerDelegate,
+    SlidePagerNestedPaging
+{
+    private let subpages: [UIViewController]
+    private var currentSubpageIndex = 0
+
+    var canNavigateBackward: Bool { currentSubpageIndex > 0 }
+    var canNavigateForward: Bool { currentSubpageIndex < subpages.count - 1 }
+
+    init(title: String) {
+        self.subpages = [
+            DemoDeckSubpage(index: 1, total: 3, rows: 30, tint: .systemIndigo),
+            DemoDeckSubpage(index: 2, total: 3, rows: 30, tint: .systemTeal),
+            DemoDeckSubpage(index: 3, total: 3, rows: 0, tint: .systemOrange),
+        ]
+        super.init(transitionStyle: .scroll, navigationOrientation: .horizontal)
+        self.title = title
+        dataSource = self
+        delegate = self
+        setViewControllers([subpages[0]], direction: .forward, animated: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func pageViewController(
+        _ pageViewController: UIPageViewController,
+        viewControllerBefore viewController: UIViewController
+    ) -> UIViewController? {
+        guard let index = subpages.firstIndex(of: viewController), index > 0 else { return nil }
+        return subpages[index - 1]
+    }
+
+    func pageViewController(
+        _ pageViewController: UIPageViewController,
+        viewControllerAfter viewController: UIViewController
+    ) -> UIViewController? {
+        guard let index = subpages.firstIndex(of: viewController), index < subpages.count - 1 else { return nil }
+        return subpages[index + 1]
+    }
+
+    func pageViewController(
+        _ pageViewController: UIPageViewController,
+        didFinishAnimating finished: Bool,
+        previousViewControllers: [UIViewController],
+        transitionCompleted completed: Bool
+    ) {
+        guard completed,
+              let visible = viewControllers?.first,
+              let index = subpages.firstIndex(of: visible)
+        else { return }
+        currentSubpageIndex = index
+    }
+}
+
+private final class DemoDeckSubpage: UIViewController, SlidePagerPage, UITableViewDataSource {
+    private let index: Int
+    private let total: Int
+    private let rows: Int
+    private let tint: UIColor
+    private var tableView: UITableView?
+
+    var pageScrollView: UIScrollView? { tableView }
+
+    init(index: Int, total: Int, rows: Int, tint: UIColor) {
+        self.index = index
+        self.total = total
+        self.rows = rows
+        self.tint = tint
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = tint.withAlphaComponent(0.1)
+
+        let banner = UILabel()
+        banner.text = "Deck \(index) of \(total)"
+        banner.font = .systemFont(ofSize: 16, weight: .semibold)
+        banner.textAlignment = .center
+        banner.textColor = tint
+        banner.backgroundColor = tint.withAlphaComponent(0.14)
+        banner.accessibilityIdentifier = "demo.deckLabel"
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(banner)
+
+        NSLayoutConstraint.activate([
+            banner.topAnchor.constraint(equalTo: view.topAnchor),
+            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            banner.heightAnchor.constraint(equalToConstant: 44),
+        ])
+
+        if rows > 0 {
+            let table = UITableView()
+            table.backgroundColor = .clear
+            table.dataSource = self
+            table.register(UITableViewCell.self, forCellReuseIdentifier: "deckCell")
+            table.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(table)
+            NSLayoutConstraint.activate([
+                table.topAnchor.constraint(equalTo: banner.bottomAnchor),
+                table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            ])
+            tableView = table
+        } else {
+            let info = UILabel()
+            info.text = "Static sub-page \(index) of \(total).\nSwipe left to advance to the next parent tab."
+            info.numberOfLines = 0
+            info.textAlignment = .center
+            info.font = .systemFont(ofSize: 16, weight: .medium)
+            info.textColor = .secondaryLabel
+            info.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(info)
+            NSLayoutConstraint.activate([
+                info.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
+                info.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
+                info.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            ])
+        }
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        rows
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "deckCell", for: indexPath)
+        var config = cell.defaultContentConfiguration()
+        config.text = "Deck \(index) · Row \(indexPath.row + 1)"
+        cell.contentConfiguration = config
+        cell.backgroundColor = .clear
+        return cell
     }
 }

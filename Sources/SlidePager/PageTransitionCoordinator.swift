@@ -45,6 +45,24 @@ final class PageTransitionCoordinator {
         let coordinatesNestedHorizontalScrollViews: () -> Bool
         let selectedIndex: () -> Int
         let pageCount: () -> Int
+        let onChildPageChanged: () -> Void
+    }
+
+    private final class ChildPagingObservation {
+        weak var scrollView: UIScrollView?
+        weak var lastVisibleController: UIViewController?
+        let token: NSKeyValueObservation
+        var isClampingVertical = false
+
+        init(
+            scrollView: UIScrollView,
+            lastVisibleController: UIViewController?,
+            token: NSKeyValueObservation
+        ) {
+            self.scrollView = scrollView
+            self.lastVisibleController = lastVisibleController
+            self.token = token
+        }
     }
 
     private(set) var state: State = .idle
@@ -52,6 +70,7 @@ final class PageTransitionCoordinator {
     var indicator = PagingIndicatorTracker()
 
     private var pagingOffsetObservation: NSKeyValueObservation?
+    private var childPagingObservations: [ChildPagingObservation] = []
     nonisolated(unsafe) private weak var configuredPagingScrollView: UIScrollView?
     private var pagingHost: PagingHost?
     private var onPagingScroll: ((UIScrollView, CGFloat?) -> Void)?
@@ -83,6 +102,7 @@ final class PageTransitionCoordinator {
     /// Resets both transition state and indicator tracking (e.g. when `pages` changes).
     func reset(pagingScrollView: UIScrollView?) {
         cancelPendingTransition()
+        childPagingObservations.removeAll()
         let validPaging = pagingScrollView.flatMap { $0.bounds.width > 1 ? $0 : nil }
         indicator = PagingIndicatorTracker(
             restingOffsetX: validPaging?.contentOffset.x,
@@ -144,7 +164,8 @@ final class PageTransitionCoordinator {
         let pan = paging.panGestureRecognizer
         // The scroll view must remain its pan's delegate. A policy consulted
         // from gestureRecognizerShouldBegin yields vertical drags and lets
-        // nested horizontal scroll views (e.g. carousels) scroll before paging.
+        // nested horizontal containers (carousels or child UIPageViewControllers)
+        // consume swipes before outer paging.
         StickyPanBypass.setPolicy(on: paging) { [weak self, weak paging] pan in
             let velocity = pan.velocity(in: pan.view)
             let clearlyVertical = abs(velocity.y) > abs(velocity.x) && abs(velocity.y) > ScrollRules.epsilon
@@ -155,40 +176,66 @@ final class PageTransitionCoordinator {
                   host.coordinatesNestedHorizontalScrollViews()
             else { return true }
             let location = pan.location(in: paging)
-            guard let nested = Self.nestedHorizontalScrollView(at: location, in: paging) else {
-                return true
+            let chain = Self.nestedHorizontalChain(at: location, in: paging)
+            guard !chain.isEmpty else { return true }
+            for nested in chain {
+                StickyPanBypass.ensureShouldBeginHooked(for: nested)
+                if Self.owningPageViewController(for: nested) != nil {
+                    self.configureChildPagingScrollView(nested)
+                }
             }
-            StickyPanBypass.ensureShouldBeginHooked(for: nested)
+            if chain.contains(where: {
+                let state = $0.panGestureRecognizer.state
+                return state == .began || state == .changed
+            }) {
+                return false
+            }
             let translation = pan.translation(in: paging)
             let dx = abs(velocity.x) > ScrollRules.epsilon ? velocity.x : translation.x
             let directions = self.pagingDirections(in: paging, host: host)
-            let nestedConsumes = ScrollRules.nestedHorizontalShouldConsume(
+            let capabilities = chain.map { Self.horizontalCapability(for: $0) }
+            let owner = ScrollRules.innermostHorizontalOwner(
                 dx: dx,
-                nested: ScrollViewMetrics.horizontalContext(of: nested),
-                canPageDraggingLeft: directions.canPageDraggingLeft,
-                canPageDraggingRight: directions.canPageDraggingRight
+                chain: capabilities,
+                outerCanPageDraggingLeft: directions.canPageDraggingLeft,
+                outerCanPageDraggingRight: directions.canPageDraggingRight
             )
-            return !nestedConsumes
+            return owner == nil
         }
         StickyPanBypass.setNestedHorizontalPolicy(on: paging) { [weak self, weak paging] scrollView, pan in
-            guard let self,
-                  let paging,
-                  let host = self.pagingHost,
-                  host.coordinatesNestedHorizontalScrollViews(),
-                  ScrollViewMetrics.canScrollHorizontally(scrollView)
-            else { return true }
+            guard let self, let paging, let host = self.pagingHost else { return true }
+            let isChildPager = Self.owningPageViewController(for: scrollView) != nil
             let velocity = pan.velocity(in: scrollView)
             let translation = pan.translation(in: scrollView)
             let dx = abs(velocity.x) > ScrollRules.epsilon ? velocity.x : translation.x
             let dy = abs(velocity.y) > ScrollRules.epsilon ? velocity.y : translation.y
-            guard abs(dx) > abs(dy), abs(dx) > ScrollRules.epsilon else { return true }
+            if isChildPager {
+                self.configureChildPagingScrollView(scrollView)
+                if abs(dy) > abs(dx), abs(dy) > ScrollRules.epsilon {
+                    return false
+                }
+            }
+            guard host.coordinatesNestedHorizontalScrollViews(),
+                  Self.isNestedHorizontalContainer(scrollView)
+            else { return true }
+            if abs(dy) > abs(dx), abs(dy) > ScrollRules.epsilon {
+                return true
+            }
+            var chain = Self.nestedHorizontalChain(at: pan.location(in: paging), in: paging)
+            if !chain.contains(where: { $0 === scrollView }) {
+                chain = Self.nestedHorizontalChain(startingAt: scrollView, in: paging)
+            }
             let directions = self.pagingDirections(in: paging, host: host)
-            return ScrollRules.nestedHorizontalShouldConsume(
+            let capabilities = chain.map { Self.horizontalCapability(for: $0) }
+            guard let ownerIndex = ScrollRules.innermostHorizontalOwner(
                 dx: dx,
-                nested: ScrollViewMetrics.horizontalContext(of: scrollView),
-                canPageDraggingLeft: directions.canPageDraggingLeft,
-                canPageDraggingRight: directions.canPageDraggingRight
-            )
+                chain: capabilities,
+                outerCanPageDraggingLeft: directions.canPageDraggingLeft,
+                outerCanPageDraggingRight: directions.canPageDraggingRight
+            ) else {
+                return false
+            }
+            return chain[ownerIndex] === scrollView
         }
         StickyPanBypass.install(for: pan)
         paging.isDirectionalLockEnabled = true
@@ -199,16 +246,130 @@ final class PageTransitionCoordinator {
         }
     }
 
-    static func nestedHorizontalScrollView(at point: CGPoint, in paging: UIScrollView) -> UIScrollView? {
-        var current = paging.hitTest(point, with: nil)
+    /// Configures a horizontal child `UIPageViewController`'s internal paging
+    /// scroll view for sticky-header and nested-swipe coordination.
+    func configureChildPagingScrollView(for page: UIViewController) {
+        guard page.isViewLoaded else { return }
+        if let childPVC = page as? UIPageViewController,
+           childPVC.transitionStyle == .scroll,
+           childPVC.navigationOrientation == .horizontal,
+           let scrollView = childPVC.view.subviews.compactMap({ $0 as? UIScrollView }).first {
+            configureChildPagingScrollView(scrollView)
+        }
+        for child in page.children {
+            configureChildPagingScrollView(for: child)
+        }
+    }
+
+    private func configureChildPagingScrollView(_ scrollView: UIScrollView) {
+        StickyPanBypass.ensureShouldBeginHooked(for: scrollView)
+        StickyPanBypass.install(for: scrollView.panGestureRecognizer)
+        scrollView.isDirectionalLockEnabled = true
+        scrollView.delaysContentTouches = false
+        scrollView.scrollsToTop = false
+        if #available(iOS 17.4, *) {
+            scrollView.bouncesVertically = false
+        }
+        observeChildPagingScrollView(scrollView)
+    }
+
+    private func observeChildPagingScrollView(_ scrollView: UIScrollView) {
+        childPagingObservations.removeAll { $0.scrollView == nil }
+        guard !childPagingObservations.contains(where: { $0.scrollView === scrollView }) else { return }
+        let initialVisible = Self.owningPageViewController(for: scrollView)?.viewControllers?.first
+        let token = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+            MainActor.assumeIsolated {
+                guard let self,
+                      let entry = self.childPagingObservations.first(where: { $0.scrollView === scrollView })
+                else { return }
+                if !entry.isClampingVertical, abs(scrollView.contentOffset.y) > ScrollRules.epsilon {
+                    entry.isClampingVertical = true
+                    var offset = scrollView.contentOffset
+                    offset.y = 0
+                    scrollView.contentOffset = offset
+                    entry.isClampingVertical = false
+                }
+                let visible = Self.owningPageViewController(for: scrollView)?.viewControllers?.first
+                if visible !== entry.lastVisibleController {
+                    entry.lastVisibleController = visible
+                    self.pagingHost?.onChildPageChanged()
+                }
+            }
+        }
+        let observation = ChildPagingObservation(
+            scrollView: scrollView,
+            lastVisibleController: initialVisible,
+            token: token
+        )
+        childPagingObservations.append(observation)
+    }
+
+    static func owningPageViewController(for scrollView: UIScrollView) -> UIPageViewController? {
+        guard let pvc = scrollView.superview?.next as? UIPageViewController,
+              scrollView.superview === pvc.view,
+              pvc.transitionStyle == .scroll,
+              pvc.navigationOrientation == .horizontal
+        else { return nil }
+        return pvc
+    }
+
+    static func isNestedHorizontalContainer(_ scrollView: UIScrollView) -> Bool {
+        guard scrollView.isScrollEnabled else { return false }
+        if owningPageViewController(for: scrollView) != nil {
+            return true
+        }
+        return ScrollViewMetrics.canScrollHorizontally(scrollView)
+    }
+
+    static func horizontalCapability(for scrollView: UIScrollView) -> ScrollRules.HorizontalScrollCapability {
+        guard scrollView.isScrollEnabled else {
+            return ScrollRules.HorizontalScrollCapability(
+                canScrollDraggingLeft: false,
+                canScrollDraggingRight: false
+            )
+        }
+        if let childPVC = owningPageViewController(for: scrollView) {
+            let hasPrevious: Bool
+            let hasNext: Bool
+            if let nestedPaging = (childPVC as? SlidePagerNestedPaging) ?? (childPVC.parent as? SlidePagerNestedPaging) {
+                hasPrevious = nestedPaging.canNavigateBackward
+                hasNext = nestedPaging.canNavigateForward
+            } else if let visible = childPVC.viewControllers?.first, let dataSource = childPVC.dataSource {
+                hasPrevious = dataSource.pageViewController(childPVC, viewControllerBefore: visible) != nil
+                hasNext = dataSource.pageViewController(childPVC, viewControllerAfter: visible) != nil
+            } else {
+                hasPrevious = false
+                hasNext = false
+            }
+            return ScrollRules.nestedPageCapability(
+                hasPrevious: hasPrevious,
+                hasNext: hasNext,
+                isRightToLeft: scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            )
+        }
+        return ScrollViewMetrics.horizontalContext(of: scrollView).capability
+    }
+
+    static func nestedHorizontalChain(at point: CGPoint, in paging: UIScrollView) -> [UIScrollView] {
+        guard let hit = paging.hitTest(point, with: nil) else { return [] }
+        return nestedHorizontalChain(startingAt: hit, in: paging)
+    }
+
+    static func nestedHorizontalChain(startingAt view: UIView, in paging: UIScrollView) -> [UIScrollView] {
+        var chain: [UIScrollView] = []
+        var current: UIView? = view
         while let candidate = current, candidate !== paging {
             if let scrollView = candidate as? UIScrollView,
-               ScrollViewMetrics.canScrollHorizontally(scrollView) {
-                return scrollView
+               isNestedHorizontalContainer(scrollView) {
+                chain.append(scrollView)
             }
             current = candidate.superview
         }
-        return nil
+        return chain
+    }
+
+    static func nestedHorizontalScrollView(at point: CGPoint, in paging: UIScrollView) -> UIScrollView? {
+        nestedHorizontalChain(at: point, in: paging).first
     }
 
     private func pagingDirections(

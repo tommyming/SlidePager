@@ -121,4 +121,52 @@ final class SlidePagerDemoAppUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 3))
     }
+
+    func testChildPageViewControllerTakesHorizontalPriorityAndHandsOffAtEdges() {
+        let deckTab = app.buttons["Deck"]
+        XCTAssertTrue(deckTab.waitForExistence(timeout: 5))
+        deckTab.tap()
+
+        XCTAssertTrue(app.staticTexts["Deck · expanded"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Deck 1 of 3"].waitForExistence(timeout: 3))
+
+        let window = app.windows.firstMatch
+        let right = window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.65))
+        let left = window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.65))
+
+        // Swipe left inside child UIPageViewController: child advances 1 -> 2 -> 3 while staying on Deck tab.
+        right.press(forDuration: 0.05, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Deck 2 of 3"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Deck · expanded"].exists)
+
+        right.press(forDuration: 0.05, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Deck 3 of 3"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Deck · expanded"].exists)
+
+        // Swipe left at child's last sub-page: hands off to next parent tab (List 2).
+        right.press(forDuration: 0.05, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["List 2 · expanded"].waitForExistence(timeout: 3))
+
+        // Swipe right back onto Deck (still on Deck 3 of 3), then back to Deck 1 of 3, then hand off to Short.
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Deck · expanded"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Deck 3 of 3"].waitForExistence(timeout: 3))
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Deck 2 of 3"].waitForExistence(timeout: 3))
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Deck 1 of 3"].waitForExistence(timeout: 3))
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Short · expanded"].waitForExistence(timeout: 3))
+
+        // Vertical drag inside the child UIPageViewController still collapses the parent header.
+        deckTab.tap()
+        XCTAssertTrue(app.staticTexts["Deck · expanded"].waitForExistence(timeout: 3))
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        lower.press(forDuration: 0.05, thenDragTo: upper)
+        XCTAssertTrue(app.staticTexts["Deck · collapsed"].waitForExistence(timeout: 4))
+    }
 }

@@ -20,6 +20,19 @@ public protocol SlidePagerPage: UIViewController {
     var pageScrollView: UIScrollView? { get }
 }
 
+/// Optional contract for a horizontal child `UIPageViewController` (or a
+/// container view controller that embeds one) to report whether backward or
+/// forward sub-pages exist without querying `UIPageViewControllerDataSource`
+/// during gesture recognition.
+@MainActor
+public protocol SlidePagerNestedPaging: AnyObject {
+    /// `true` when swiping backward can navigate to a previous sub-page.
+    var canNavigateBackward: Bool { get }
+
+    /// `true` when swiping forward can navigate to a next sub-page.
+    var canNavigateForward: Bool { get }
+}
+
 /// The behavior contract the built-in tab bar — and any custom tab bar — must
 /// provide. Tab bars are UIKit views, so every requirement runs on the main actor.
 @MainActor

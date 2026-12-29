@@ -31,7 +31,7 @@ While the header is visible, vertical drags collapse it. Once the tab bar reache
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tommyming/SlidePager", from: "1.5.0"),
+    .package(url: "https://github.com/tommyming/SlidePager", from: "1.6.0"),
 ],
 targets: [
     .target(
@@ -77,6 +77,15 @@ final class PostsPage: UIViewController, SlidePagerPage {
 
 - **Non-invasive:** SlidePager never replaces a page scroll view's `delegate` or content insets. It observes `contentOffset` and coordinates pan ownership (disabling `delaysContentTouches` and briefly suspending page `bounces` during cross-boundary handoffs).
 - **Static & lazy pages:** Pages without scrollable content can omit `SlidePagerPage`—vertical drags anywhere on them still collapse and expand the header. Pages that create their scroll view asynchronously can return `nil` until it exists.
+- **Child `UIPageViewController` tabs:** Mix horizontal `.scroll` `UIPageViewController` tabs alongside single-page `SlidePagerPage` and static `UIViewController` tabs in `pages`. Horizontal swipes go to the child `UIPageViewController` first and hand off to the parent pager at its first and last sub-pages. Conform the child pager (or its wrapper controller) to `SlidePagerNestedPaging` to report edge availability without querying `UIPageViewControllerDataSource` on gesture begin. Scrollable sub-pages conforming to `SlidePagerPage` coordinate with the parent header automatically, and `refreshCurrentPageScrollView()` resyncs immediately after programmatic sub-page swaps:
+
+```swift
+final class DeckPage: UIPageViewController, SlidePagerNestedPaging {
+    var canNavigateBackward: Bool { currentIndex > 0 }
+    var canNavigateForward: Bool { currentIndex < subpages.count - 1 }
+    // ...
+}
+```
 - **Tab titles:** Populated automatically from each page's `title` (falling back to `"Tab 1"`, `"Tab 2"`, … for `nil` titles) whenever the pager loads or `pages` / `tabBarView` changes.
 
 ## Headers
@@ -139,7 +148,8 @@ final class ProfileViewController: SlidePagerViewController {
 | `selectedIndex` | Switches pages without animation (out-of-range values ignored). Pre-load assignments set the initial page and tab. |
 | `selectPage(at:animated:)` | Programmatically switches pages, optionally animating. |
 | `isPagingEnabled` | Enables/disables interactive horizontal swipe paging while keeping tab taps and programmatic selection working. |
-| `coordinatesNestedHorizontalScrollViews` | Coordinates embedded horizontal scroll views (e.g. carousels or orthogonal collection sections) so they scroll freely before handing off to page swiping at their edges (`true` by default). |
+| `coordinatesNestedHorizontalScrollViews` | Coordinates embedded horizontal scroll views (carousels, orthogonal collection sections, and horizontal `.scroll` child `UIPageViewController` tabs) so they consume swipes first and hand off to parent paging at their edges (`true` by default). |
+| `refreshCurrentPageScrollView()` | Re-queries and aligns the active page's (or active child `UIPageViewController` sub-page's) scroll view to the current header state after programmatic inner swaps. |
 | `scrollsToTopOnActiveTabTap` | When `true` (default), tapping the already-selected tab scrolls the active page to top and expands the header. |
 | `scrollToTop(animated:)` | Scrolls the active page to its top resting offset and expands the header. |
 | `stickyState` | Scrolls to `.expanded`, `.collapsed`, or `.partiallyCollapsed(progress:)`. Pre-load assignments apply on first layout. |
@@ -216,7 +226,7 @@ For iOS 15–16 targets—or when mixing UIKit `UIViewController` pages via `Sli
 
 ## Behavior & trade-offs
 
-- **Gesture ownership:** Vertical drags scroll the outer container while the header is visible, hand off seamlessly to the current page once pinned, and expand the header again when pulling down from the top of the page. Short or non-scrolling pages still collapse/expand the header and bounce vertically. Embedded horizontal scroll views (such as carousels or compositional orthogonal sections) scroll freely and hand off to page swiping at their leading/trailing edges.
+- **Gesture ownership:** Vertical drags scroll the outer container while the header is visible, hand off seamlessly to the current page once pinned, and expand the header again when pulling down from the top of the page. Short or non-scrolling pages still collapse/expand the header and bounce vertically. Embedded horizontal scroll views (carousels, compositional orthogonal sections, and horizontal `.scroll` child `UIPageViewController` tabs) consume swipes first and hand off to parent paging at their leading/trailing edges.
 - **No snapping by default:** A partially collapsed header rests wherever you release it (`.none`). On `SlidePagerViewController`, opt in with `headerSnapBehavior = .nearest(threshold:)`.
 - **Independent header & paging:** Horizontal swipes never move the header; incoming pages stay synced to the current collapse state while preserving individual scroll offsets when collapsed.
 - **Adaptive layout & platform support:** Derives all geometry from container bounds, trait collections, and safe-area insets (supporting rotation, Split View, Stage Manager, and dynamic nav bars), supports RTL layouts, and coordinates status-bar scroll-to-top (`scrollsToTop`) automatically.
@@ -224,7 +234,7 @@ For iOS 15–16 targets—or when mixing UIKit `UIViewController` pages via `Sli
 
 ## Demo & tests
 
-- **`Example/UIKitDemo/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties and rich `UnderlineTabBarView(items:)` tab items.
+- **`Example/UIKitDemo/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list (with a nested horizontal carousel), grid, short, and nested child `UIPageViewController` (`Deck`) tabs alongside a **Configure** menu exercising all `open` properties and rich `UnderlineTabBarView(items:)` tab items.
 - **`Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app (including rich tab items, direct header dragging, and pull-to-refresh) and its UI tests.
 
 From the command line (pick an available simulator from `xcrun simctl list devices available`):

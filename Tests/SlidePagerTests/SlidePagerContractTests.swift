@@ -1250,4 +1250,160 @@ struct SlidePagerContractTests {
         #expect(bar.buttons[0].item.image === icon)
         #expect(bar.buttons[1].item.attributedTitle == attributed)
     }
+
+    // MARK: - Child UIPageViewController tabs
+
+    @Test("child UIPageViewController takes horizontal priority, respects SlidePagerNestedPaging, and coordinates vertical scroll")
+    func childPageViewControllerCoordination() throws {
+        @MainActor
+        final class DataSourceChildPager: UIPageViewController, UIPageViewControllerDataSource {
+            let subpages: [ContractListPage]
+            var dataSourceQueryCount = 0
+
+            init(subpages: [ContractListPage]) {
+                self.subpages = subpages
+                super.init(transitionStyle: .scroll, navigationOrientation: .horizontal)
+                dataSource = self
+                setViewControllers([subpages[0]], direction: .forward, animated: false)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+            func pageViewController(
+                _ pageViewController: UIPageViewController,
+                viewControllerBefore viewController: UIViewController
+            ) -> UIViewController? {
+                dataSourceQueryCount += 1
+                guard let index = subpages.firstIndex(where: { $0 === viewController }), index > 0 else {
+                    return nil
+                }
+                return subpages[index - 1]
+            }
+
+            func pageViewController(
+                _ pageViewController: UIPageViewController,
+                viewControllerAfter viewController: UIViewController
+            ) -> UIViewController? {
+                dataSourceQueryCount += 1
+                guard let index = subpages.firstIndex(where: { $0 === viewController }), index < subpages.count - 1 else {
+                    return nil
+                }
+                return subpages[index + 1]
+            }
+        }
+
+        @MainActor
+        final class ProtocolChildPager: UIPageViewController, UIPageViewControllerDataSource, SlidePagerNestedPaging {
+            let subpages: [ContractListPage]
+            var dataSourceQueryCount = 0
+            var currentIndex = 0
+
+            var canNavigateBackward: Bool { currentIndex > 0 }
+            var canNavigateForward: Bool { currentIndex < subpages.count - 1 }
+
+            init(subpages: [ContractListPage]) {
+                self.subpages = subpages
+                super.init(transitionStyle: .scroll, navigationOrientation: .horizontal)
+                dataSource = self
+                setViewControllers([subpages[0]], direction: .forward, animated: false)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+            func pageViewController(
+                _ pageViewController: UIPageViewController,
+                viewControllerBefore viewController: UIViewController
+            ) -> UIViewController? {
+                dataSourceQueryCount += 1
+                return nil
+            }
+
+            func pageViewController(
+                _ pageViewController: UIPageViewController,
+                viewControllerAfter viewController: UIViewController
+            ) -> UIViewController? {
+                dataSourceQueryCount += 1
+                return nil
+            }
+        }
+
+        let sub1 = ContractListPage(title: "Sub 1")
+        let sub2 = ContractListPage(title: "Sub 2")
+        let childPager = DataSourceChildPager(subpages: [sub1, sub2])
+        childPager.title = "Deck"
+
+        let protocolSub1 = ContractListPage(title: "Proto 1")
+        let protocolSub2 = ContractListPage(title: "Proto 2")
+        let protocolChild = ProtocolChildPager(subpages: [protocolSub1, protocolSub2])
+        protocolChild.title = "Proto"
+
+        let singlePage = ContractListPage(title: "Single")
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: RecordingTabBar(),
+            pages: [singlePage, childPager, protocolChild]
+        )
+        load(pager)
+
+        // Single-page tab keeps existing coordination unchanged.
+        #expect(!singlePage.tableView.gestureRecognizerShouldBegin(singlePage.tableView.panGestureRecognizer))
+
+        // Select child UIPageViewController tab (dataSource fallback).
+        pager.selectPage(at: 1, animated: false)
+        pager.view.layoutIfNeeded()
+
+        let childPagingScroll = try #require(
+            childPager.view.subviews.compactMap { $0 as? UIScrollView }.first
+        )
+        #expect(PageTransitionCoordinator.owningPageViewController(for: childPagingScroll) === childPager)
+        #expect(!childPagingScroll.scrollsToTop)
+        #expect(!childPagingScroll.delaysContentTouches)
+
+        // First sub-page: can drag left (next sub-page), cannot drag right (hands off to Single).
+        let firstCap = PageTransitionCoordinator.horizontalCapability(for: childPagingScroll)
+        #expect(firstCap == ScrollRules.HorizontalScrollCapability(
+            canScrollDraggingLeft: true,
+            canScrollDraggingRight: false
+        ))
+
+        // Active sub-page scroll view is automatically unwrapped and coordinated with header.
+        #expect(!sub1.tableView.gestureRecognizerShouldBegin(sub1.tableView.panGestureRecognizer))
+        #expect(!pager.outerScrollView.scrollsToTop)
+
+        // Switch child sub-page programmatically while header is expanded -> refreshCurrentPageScrollView syncs sub2.
+        sub2.loadViewIfNeeded()
+        sub2.tableView.contentOffset = CGPoint(x: 0, y: 120)
+        childPager.setViewControllers([sub2], direction: .forward, animated: false)
+        pager.refreshCurrentPageScrollView()
+        #expect(close(sub2.tableView.contentOffset.y, 0))
+        #expect(!sub2.tableView.gestureRecognizerShouldBegin(sub2.tableView.panGestureRecognizer))
+
+        // Last sub-page: cannot drag left (hands off to next parent tab), can drag right (prev sub-page).
+        let lastCap = PageTransitionCoordinator.horizontalCapability(for: childPagingScroll)
+        #expect(lastCap == ScrollRules.HorizontalScrollCapability(
+            canScrollDraggingLeft: false,
+            canScrollDraggingRight: true
+        ))
+
+        // SlidePagerNestedPaging takes precedence without calling dataSource.
+        pager.selectPage(at: 2, animated: false)
+        pager.view.layoutIfNeeded()
+        let protoScroll = try #require(
+            protocolChild.view.subviews.compactMap { $0 as? UIScrollView }.first
+        )
+        let protoCap = PageTransitionCoordinator.horizontalCapability(for: protoScroll)
+        #expect(protoCap == ScrollRules.HorizontalScrollCapability(
+            canScrollDraggingLeft: true,
+            canScrollDraggingRight: false
+        ))
+        #expect(protocolChild.dataSourceQueryCount == 0)
+
+        // Replacing pages clears pan policies from child sub-page scroll views too.
+        pager.pages = [ContractListPage(title: "Fresh")]
+        #expect(sub1.tableView.gestureRecognizerShouldBegin(sub1.tableView.panGestureRecognizer))
+        #expect(sub2.tableView.gestureRecognizerShouldBegin(sub2.tableView.panGestureRecognizer))
+    }
 }

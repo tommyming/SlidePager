@@ -166,12 +166,14 @@ enum StickyPanBypass {
     nonisolated(unsafe) private static var nestedHorizontalPolicyKey: UInt8 = 0
     private typealias FailureIMP = @convention(c) (Any, Selector, UIGestureRecognizer) -> Bool
     private typealias ShouldBeginIMP = @convention(c) (Any, Selector, UIGestureRecognizer) -> Bool
+    private typealias ShouldTryToBeginIMP = @convention(c) (Any, Selector, AnyObject?) -> Bool
 
     @MainActor
     static func install(for pan: UIPanGestureRecognizer) {
         let cls: AnyClass = type(of: pan)
         hookFailure(startingAt: cls, NSSelectorFromString("shouldRequireFailureOfGestureRecognizer:"))
         hookFailure(startingAt: cls, NSSelectorFromString("shouldBeRequiredToFailByGestureRecognizer:"))
+        hookShouldTryToBegin(startingAt: cls)
     }
 
     /// `shouldBegin` returning false keeps that scroll view's pan from claiming
@@ -293,6 +295,40 @@ enum StickyPanBypass {
                 }
             }
             return original(object, selector, gesture)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
+    }
+
+    /// Gates `UIScrollViewPanGestureRecognizer._shouldTryToBeginWithEvent:` on
+    /// `SlidePager`'s own outer paging scroll view (identified by having both
+    /// `nestedHorizontalPolicyKey` and `policyKey` associated).
+    ///
+    /// UIKit's `_shouldTryToBeginWithEvent:` on an enclosing `_UIQueuingScrollView`
+    /// cancels a descendant `_UIQueuingScrollView`'s touches before consulting
+    /// `gestureRecognizerShouldBegin(_:)`. Returning `false` early when the
+    /// paging scroll view's `PanBeginPolicy` yields prevents that cancellation so
+    /// child `UIPageViewController` pans stay alive.
+    @MainActor
+    private static func hookShouldTryToBegin(startingAt leaf: AnyClass) {
+        let selector = NSSelectorFromString("_shouldTryToBeginWithEvent:")
+        guard let (owner, method) = directMethod(startingAt: leaf, selector: selector) else { return }
+        let key = HookKey(cls: ObjectIdentifier(owner), selector: selector)
+        guard hookedFailureMethods.insert(key).inserted else { return }
+        let original = unsafeBitCast(method_getImplementation(method), to: ShouldTryToBeginIMP.self)
+        let block: @convention(block) (Any, AnyObject?) -> Bool = { object, event in
+            if let pan = object as? UIPanGestureRecognizer {
+                let shouldYieldEarly = MainActor.assumeIsolated {
+                    guard let scrollView = pan.view as? UIScrollView,
+                          objc_getAssociatedObject(scrollView, &nestedHorizontalPolicyKey) != nil,
+                          let policy = objc_getAssociatedObject(scrollView, &policyKey) as? PanBeginPolicy
+                    else { return false }
+                    return !policy.shouldBegin(pan)
+                }
+                if shouldYieldEarly {
+                    return false
+                }
+            }
+            return original(object, selector, event)
         }
         method_setImplementation(method, imp_implementationWithBlock(block))
     }

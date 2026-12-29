@@ -277,4 +277,70 @@ struct ScrollRulesTests {
             dx: -100, nested: nonScrollable, canPageDraggingLeft: true, canPageDraggingRight: true
         ))
     }
+
+    @Test("nested child UIPageViewController capability prioritizes child and hands off at edges in LTR and RTL")
+    func nestedPageCapabilityAndMultiLevelChain() {
+        // LTR first sub-page (hasNext only): consumes left drag, yields right drag to parent.
+        let firstLTR = ScrollRules.nestedPageCapability(hasPrevious: false, hasNext: true, isRightToLeft: false)
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, capability: firstLTR, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, capability: firstLTR, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        // Ambiguous zero-velocity drag gives child first priority.
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 0, capability: firstLTR, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // LTR last sub-page (hasPrevious only): yields left drag to parent, consumes right drag.
+        let lastLTR = ScrollRules.nestedPageCapability(hasPrevious: true, hasNext: false, isRightToLeft: false)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, capability: lastLTR, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, capability: lastLTR, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // Single-page child deck never consumes swipes.
+        let single = ScrollRules.nestedPageCapability(hasPrevious: false, hasNext: false, isRightToLeft: false)
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, capability: single, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // RTL first sub-page (hasNext only): advancing drags right (dx > 0).
+        let firstRTL = ScrollRules.nestedPageCapability(hasPrevious: false, hasNext: true, isRightToLeft: true)
+        #expect(ScrollRules.nestedHorizontalShouldConsume(
+            dx: 100, capability: firstRTL, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+        #expect(!ScrollRules.nestedHorizontalShouldConsume(
+            dx: -100, capability: firstRTL, canPageDraggingLeft: true, canPageDraggingRight: true
+        ))
+
+        // 3-level nesting: carousel at right edge inside child pager (first sub-page) inside middle parent tab.
+        let carouselAtRight = ScrollRules.NestedHorizontalContext(
+            offsetX: 400, minOffsetX: 0, maxOffsetX: 400
+        ).capability
+        let chain = [carouselAtRight, firstLTR]
+        // Dragging left: carousel yields at right edge -> child pager (index 1) owns it.
+        #expect(ScrollRules.innermostHorizontalOwner(
+            dx: -100, chain: chain, outerCanPageDraggingLeft: true, outerCanPageDraggingRight: true
+        ) == 1)
+        // Dragging right: carousel still has room -> carousel (index 0) owns it.
+        #expect(ScrollRules.innermostHorizontalOwner(
+            dx: 100, chain: chain, outerCanPageDraggingLeft: true, outerCanPageDraggingRight: true
+        ) == 0)
+
+        // Carousel at left edge + child pager at first sub-page + dragging right -> parent (nil) owns it.
+        let carouselAtLeft = ScrollRules.NestedHorizontalContext(
+            offsetX: 0, minOffsetX: 0, maxOffsetX: 400
+        ).capability
+        #expect(ScrollRules.innermostHorizontalOwner(
+            dx: 100, chain: [carouselAtLeft, firstLTR], outerCanPageDraggingLeft: true, outerCanPageDraggingRight: true
+        ) == nil)
+        // Empty chain (normal single-page tab) -> parent (nil) owns it.
+        #expect(ScrollRules.innermostHorizontalOwner(
+            dx: -100, chain: [], outerCanPageDraggingLeft: true, outerCanPageDraggingRight: true
+        ) == nil)
+    }
 }

@@ -208,9 +208,22 @@ enum ScrollRules {
         return min(pageMaxY, max(pageTopY, pageOffsetY) + delta)
     }
 
+    /// Directional scrollability of a nested horizontal container (carousel,
+    /// orthogonal collection section, or horizontal child `UIPageViewController`).
+    struct HorizontalScrollCapability: Equatable, Sendable {
+        /// `true` when the container can move further as the finger drags left (`dx < 0`).
+        var canScrollDraggingLeft: Bool
+        /// `true` when the container can move further as the finger drags right (`dx > 0`).
+        var canScrollDraggingRight: Bool
+
+        var canScroll: Bool {
+            canScrollDraggingLeft || canScrollDraggingRight
+        }
+    }
+
     /// Horizontal scroll geometry of a nested scroll view (e.g., a carousel or
     /// compositional orthogonal section) inside a page.
-    struct NestedHorizontalContext: Equatable {
+    struct NestedHorizontalContext: Equatable, Sendable {
         var offsetX: CGFloat
         var minOffsetX: CGFloat
         var maxOffsetX: CGFloat
@@ -218,36 +231,108 @@ enum ScrollRules {
         var canScrollHorizontally: Bool {
             maxOffsetX > minOffsetX + ScrollRules.epsilon
         }
+
+        var capability: HorizontalScrollCapability {
+            guard canScrollHorizontally else {
+                return HorizontalScrollCapability(
+                    canScrollDraggingLeft: false,
+                    canScrollDraggingRight: false
+                )
+            }
+            return HorizontalScrollCapability(
+                canScrollDraggingLeft: offsetX < maxOffsetX - ScrollRules.epsilon,
+                canScrollDraggingRight: offsetX > minOffsetX + ScrollRules.epsilon
+            )
+        }
     }
 
-    /// `true` when a nested horizontal scroll view should own a horizontal drag
+    /// Maps logical backward/forward page availability of a horizontal child
+    /// `UIPageViewController` onto physical drag directions.
+    static func nestedPageCapability(
+        hasPrevious: Bool,
+        hasNext: Bool,
+        isRightToLeft: Bool = false
+    ) -> HorizontalScrollCapability {
+        if isRightToLeft {
+            return HorizontalScrollCapability(
+                canScrollDraggingLeft: hasPrevious,
+                canScrollDraggingRight: hasNext
+            )
+        }
+        return HorizontalScrollCapability(
+            canScrollDraggingLeft: hasNext,
+            canScrollDraggingRight: hasPrevious
+        )
+    }
+
+    /// `true` when a nested horizontal container should own a horizontal drag
     /// (either because it still has room to scroll in that direction, or because
-    /// the outer pager has no adjacent page to switch to in that direction).
+    /// no outer container can consume a drag in that direction).
     ///
     /// `dx` is the horizontal drag direction in scroll-view coordinates:
-    /// negative (`dx < 0`) moves the finger left (increasing `offsetX` toward
-    /// `maxOffsetX`), and positive (`dx > 0`) moves the finger right (decreasing
-    /// `offsetX` toward `minOffsetX`).
+    /// negative (`dx < 0`) moves the finger left, and positive (`dx > 0`) moves
+    /// the finger right.
+    static func nestedHorizontalShouldConsume(
+        dx: CGFloat,
+        capability: HorizontalScrollCapability,
+        canPageDraggingLeft: Bool,
+        canPageDraggingRight: Bool
+    ) -> Bool {
+        guard capability.canScroll else { return false }
+        if dx < -epsilon {
+            if capability.canScrollDraggingLeft {
+                return true
+            }
+            return !canPageDraggingLeft
+        }
+        if dx > epsilon {
+            if capability.canScrollDraggingRight {
+                return true
+            }
+            return !canPageDraggingRight
+        }
+        return true
+    }
+
     static func nestedHorizontalShouldConsume(
         dx: CGFloat,
         nested: NestedHorizontalContext,
         canPageDraggingLeft: Bool,
         canPageDraggingRight: Bool
     ) -> Bool {
-        guard nested.canScrollHorizontally else { return false }
-        if dx < -epsilon {
-            if nested.offsetX < nested.maxOffsetX - epsilon {
-                return true
+        nestedHorizontalShouldConsume(
+            dx: dx,
+            capability: nested.capability,
+            canPageDraggingLeft: canPageDraggingLeft,
+            canPageDraggingRight: canPageDraggingRight
+        )
+    }
+
+    /// Returns the index in `chain` (ordered from innermost to outermost nested
+    /// horizontal container) that should own a horizontal drag in direction `dx`,
+    /// or `nil` when the outer pager should handle the swipe.
+    static func innermostHorizontalOwner(
+        dx: CGFloat,
+        chain: [HorizontalScrollCapability],
+        outerCanPageDraggingLeft: Bool,
+        outerCanPageDraggingRight: Bool
+    ) -> Int? {
+        for index in chain.indices {
+            let capability = chain[index]
+            guard capability.canScroll else { continue }
+            let outerChain = chain[(index + 1)...]
+            let outerLeft = outerCanPageDraggingLeft || outerChain.contains { $0.canScrollDraggingLeft }
+            let outerRight = outerCanPageDraggingRight || outerChain.contains { $0.canScrollDraggingRight }
+            if nestedHorizontalShouldConsume(
+                dx: dx,
+                capability: capability,
+                canPageDraggingLeft: outerLeft,
+                canPageDraggingRight: outerRight
+            ) {
+                return index
             }
-            return !canPageDraggingLeft
         }
-        if dx > epsilon {
-            if nested.offsetX > nested.minOffsetX + epsilon {
-                return true
-            }
-            return !canPageDraggingRight
-        }
-        return true
+        return nil
     }
 
     /// Target sticky state when a drag or coast finishes with snapping enabled,

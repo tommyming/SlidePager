@@ -365,6 +365,23 @@ open class SlidePagerViewController: UIViewController {
         }
     }
 
+    /// Re-queries the active page's scroll view, attaches sticky-header
+    /// observers, aligns it to the current header collapse state, and updates
+    /// `scrollsToTop`.
+    ///
+    /// Call this if a child container tab (such as a `UIPageViewController`)
+    /// swaps its visible scrollable sub-page programmatically without an
+    /// interactive swipe.
+    public func refreshCurrentPageScrollView() {
+        guard isViewLoaded, pages.indices.contains(selectedIndex) else { return }
+        let page = pages[selectedIndex]
+        transitions.configureChildPagingScrollView(for: page)
+        attachObserversIfPossible(for: page)
+        syncIncomingPageIfNeeded(page)
+        updateOuterScrollsToTop()
+        invariants.enforceInvariants()
+    }
+
     /// Scrolls the header to `state`, optionally animating.
     ///
     /// If the pager's geometry is not ready yet, the state is applied on the
@@ -896,10 +913,7 @@ open class SlidePagerViewController: UIViewController {
     }
 
     private func syncIncomingPageIfNeeded(_ page: UIViewController) {
-        guard page.isViewLoaded,
-              let scrollable = page as? SlidePagerPage,
-              let scrollView = scrollable.pageScrollView
-        else { return }
+        guard let scrollView = resolvedPageScrollView(for: page) else { return }
         let headerVisible = ScrollRules.pageMustHoldTop(
             outerOffsetY: outerScrollView.contentOffset.y,
             maxStickyOffset: maxStickyOffset
@@ -941,14 +955,28 @@ open class SlidePagerViewController: UIViewController {
 
     private var currentPageScrollView: UIScrollView? {
         guard pages.indices.contains(selectedIndex) else { return nil }
-        let page = pages[selectedIndex]
-        guard page.isViewLoaded, let scrollable = page as? SlidePagerPage else { return nil }
-        return scrollable.pageScrollView
+        return resolvedPageScrollView(for: pages[selectedIndex])
+    }
+
+    private func resolvedPageScrollView(for page: UIViewController) -> UIScrollView? {
+        guard page.isViewLoaded else { return nil }
+        if let scrollable = page as? SlidePagerPage {
+            return scrollable.pageScrollView
+        }
+        if let childPVC = page as? UIPageViewController,
+           let visible = childPVC.viewControllers?.first {
+            return resolvedPageScrollView(for: visible)
+        }
+        if let embeddedPVC = page.children.compactMap({ $0 as? UIPageViewController }).first,
+           let visible = embeddedPVC.viewControllers?.first {
+            return resolvedPageScrollView(for: visible)
+        }
+        return nil
     }
 
     private func attachObserversIfPossible(for page: UIViewController) {
-        guard page.isViewLoaded, let scrollable = page as? SlidePagerPage else { return }
-        guard let scrollView = scrollable.pageScrollView else { return }
+        transitions.configureChildPagingScrollView(for: page)
+        guard let scrollView = resolvedPageScrollView(for: page) else { return }
         attachObservers(for: scrollView)
     }
 
@@ -1039,13 +1067,19 @@ extension SlidePagerViewController {
                         self?.coordinatesNestedHorizontalScrollViews ?? true
                     },
                     selectedIndex: { [weak self] in self?.selectedIndex ?? 0 },
-                    pageCount: { [weak self] in self?.pages.count ?? 0 }
+                    pageCount: { [weak self] in self?.pages.count ?? 0 },
+                    onChildPageChanged: { [weak self] in
+                        self?.refreshCurrentPageScrollView()
+                    }
                 )
             )
             transitions.observePagingScroll(on: paging) { [weak self] scrollView, oldOffsetX in
                 self?.pagingScrollViewDidScroll(scrollView, oldOffsetX: oldOffsetX)
             }
             paging.isScrollEnabled = _isPagingEnabled
+        }
+        if pages.indices.contains(selectedIndex) {
+            transitions.configureChildPagingScrollView(for: pages[selectedIndex])
         }
         if let current = currentPageScrollView {
             attachObservers(for: current)
