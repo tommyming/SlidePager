@@ -20,21 +20,25 @@ final class PageScrollObserverRegistry {
         }
     }
 
-    private var observations: [Observation] = []
+    nonisolated(unsafe) private var observations: [Observation] = []
     var collapseDrag: CollapseDrag?
 
     var onOffsetChange: ((UIScrollView, CGPoint?) -> Void)?
     var onPanBegan: ((UIScrollView) -> Void)?
 
     deinit {
-        MainActor.assumeIsolated {
-            for entry in observations {
-                if let scrollView = entry.scrollView {
+        let scrollViews = observations.compactMap(\.scrollView)
+        guard !scrollViews.isEmpty else { return }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                for scrollView in scrollViews {
                     StickyPanBypass.clearPolicy(on: scrollView)
-                    scrollView.panGestureRecognizer.removeTarget(
-                        self,
-                        action: #selector(pagePanStateChanged(_:))
-                    )
+                }
+            }
+        } else {
+            DispatchQueue.main.async {
+                for scrollView in scrollViews {
+                    StickyPanBypass.clearPolicy(on: scrollView)
                 }
             }
         }

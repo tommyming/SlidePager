@@ -473,7 +473,8 @@ struct SlidePagerContractTests {
         load(pager)
 
         #expect(pager.currentHeaderHeight == 123)
-        #expect(try #require(pager.headerView) === header)
+        let installedHeader = try #require(pager.headerView)
+        #expect(installedHeader === header)
     }
 
     @Test("updateHeaderHeight(nil) re-derives the fitting size")
@@ -1211,5 +1212,42 @@ struct SlidePagerContractTests {
         #expect(ScrollRules.nestedHorizontalShouldConsume(
             dx: 200, nested: leftCtx, canPageDraggingLeft: true, canPageDraggingRight: false
         ))
+    }
+
+    // MARK: - Rich TabItem preservation
+
+    @Test("passing UnderlineTabBarView(items:) to SlidePagerViewController preserves icons, badges, and attributed titles")
+    func richTabItemsSurviveViewDidLoadAndReloadTabTitles() {
+        let icon = UIImage(systemName: "flame")
+        let selectedIcon = UIImage(systemName: "flame.fill")
+        let attributed = NSAttributedString(string: "Featured", attributes: [.foregroundColor: UIColor.systemPurple])
+        let bar = UnderlineTabBarView(items: [
+            UnderlineTabBarView.TabItem(title: "Feed", image: icon, selectedImage: selectedIcon, badge: "3"),
+            UnderlineTabBarView.TabItem(attributedTitle: attributed),
+        ])
+        let pages = [
+            ContractListPage(title: "Feed"),
+            ContractListPage(title: "Grid"),
+        ]
+        let pager = SlidePagerViewController(
+            header: UIView(),
+            headerHeight: 200,
+            tabBar: bar,
+            pages: pages
+        )
+        load(pager)
+
+        #expect(bar.buttons.count == 2)
+        #expect(bar.buttons[0].item.image === icon)
+        #expect(bar.buttons[0].item.selectedImage === selectedIcon)
+        #expect(bar.buttons[0].item.badge == "3")
+        #expect(bar.buttons[1].item.attributedTitle == attributed)
+
+        pages[0].title = "Home"
+        pager.reloadTabTitles()
+        #expect(bar.buttons[0].item.title == "Home")
+        #expect(bar.buttons[0].item.badge == "3")
+        #expect(bar.buttons[0].item.image === icon)
+        #expect(bar.buttons[1].item.attributedTitle == attributed)
     }
 }

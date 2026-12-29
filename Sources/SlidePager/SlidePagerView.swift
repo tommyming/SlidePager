@@ -64,7 +64,7 @@ public struct SlidePagerTab {
     public init<Content: View>(
         id: AnyHashable? = nil,
         _ title: String,
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: () -> Content
     ) {
         self.id = id ?? AnyHashable(title)
         self.title = title
@@ -86,7 +86,7 @@ public struct SlidePagerTab {
     public init<Content: View>(
         id: AnyHashable,
         item: UnderlineTabBarView.TabItem,
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: () -> Content
     ) {
         let resolvedTitle = item.attributedTitle?.string ?? item.title ?? ""
         self.id = id
@@ -221,6 +221,10 @@ public struct SlidePagerView<Header: View>: UIViewControllerRepresentable {
         private var lastAppliedTitles: [String] = []
         private var refreshControl: UIRefreshControl?
         private var isUpdatingFromSwiftUI = false
+        private var lastSyncedSelectedIndex: Int?
+        private var lastSyncedStickyState: StickyState?
+        private var pendingSelectedSyncTask: Task<Void, Never>?
+        private var pendingStickySyncTask: Task<Void, Never>?
 
         init(parent: SlidePagerView<Header>) {
             self.parent = parent
@@ -249,20 +253,28 @@ public struct SlidePagerView<Header: View>: UIViewControllerRepresentable {
 
             if let selectedBinding = parent.selectedIndex {
                 let target = selectedBinding.wrappedValue
-                if pager.pages.indices.contains(target), pager.selectedIndex != target {
+                let changedFromSwiftUI = isInitial || lastSyncedSelectedIndex != target
+                lastSyncedSelectedIndex = target
+                if changedFromSwiftUI, pager.pages.indices.contains(target), pager.selectedIndex != target {
                     if isInitial {
                         pager.selectedIndex = target
                     } else {
                         pager.selectPage(at: target, animated: true)
                     }
                 }
+            } else {
+                lastSyncedSelectedIndex = nil
             }
 
             if let stickyBinding = parent.stickyState {
                 let target = stickyBinding.wrappedValue
-                if pager.stickyState != target {
+                let changedFromSwiftUI = isInitial || lastSyncedStickyState != target
+                lastSyncedStickyState = target
+                if changedFromSwiftUI, pager.stickyState != target {
                     pager.setStickyState(target, animated: !isInitial)
                 }
+            } else {
+                lastSyncedStickyState = nil
             }
 
             parent.configurePager?(pager)
@@ -392,23 +404,31 @@ public struct SlidePagerView<Header: View>: UIViewControllerRepresentable {
         }
 
         public func slidePager(_ pager: SlidePagerViewController, didTransitionToPageAt index: Int) {
-            guard !isUpdatingFromSwiftUI, let binding = parent.selectedIndex, binding.wrappedValue != index else {
+            guard !isUpdatingFromSwiftUI, parent.selectedIndex != nil else {
                 return
             }
-            Task { @MainActor in
-                if binding.wrappedValue != index {
-                    binding.wrappedValue = index
+            pendingSelectedSyncTask?.cancel()
+            pendingSelectedSyncTask = Task { @MainActor [weak self, weak pager] in
+                guard !Task.isCancelled, let self, let pager, let binding = self.parent.selectedIndex else { return }
+                let latest = pager.selectedIndex
+                self.lastSyncedSelectedIndex = latest
+                if binding.wrappedValue != latest {
+                    binding.wrappedValue = latest
                 }
             }
         }
 
         public func slidePager(_ pager: SlidePagerViewController, didChangeStickyState state: StickyState) {
-            guard !isUpdatingFromSwiftUI, let binding = parent.stickyState, binding.wrappedValue != state else {
+            guard !isUpdatingFromSwiftUI, parent.stickyState != nil else {
                 return
             }
-            Task { @MainActor in
-                if binding.wrappedValue != state {
-                    binding.wrappedValue = state
+            pendingStickySyncTask?.cancel()
+            pendingStickySyncTask = Task { @MainActor [weak self, weak pager] in
+                guard !Task.isCancelled, let self, let pager, let binding = self.parent.stickyState else { return }
+                let latest = pager.stickyState
+                self.lastSyncedStickyState = latest
+                if binding.wrappedValue != latest {
+                    binding.wrappedValue = latest
                 }
             }
         }

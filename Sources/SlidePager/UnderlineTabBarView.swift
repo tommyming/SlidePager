@@ -268,7 +268,7 @@ final class TabButton: UIControl {
 /// for a fully custom look.
 open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     /// How tabs share the bar's width.
-    public enum Distribution: Equatable {
+    public enum Distribution: Equatable, Sendable {
         /// Tabs size to their titles and pack from the leading edge. Extra tabs scroll.
         case leading
         /// Tabs share the bar width equally.
@@ -276,7 +276,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     }
 
     /// How the width of the sliding underline indicator is calculated.
-    public enum UnderlineWidth: Equatable {
+    public enum UnderlineWidth: Equatable, Sendable {
         /// Compact pill width (`min(28, max(12, tabWidth - 16))`), the default.
         case automatic
         /// Exact fixed width in points.
@@ -295,6 +295,10 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         public var selectedImage: UIImage?
         public var badge: String?
 
+        var hasRichContent: Bool {
+            attributedTitle != nil || image != nil || selectedImage != nil || !(badge?.isEmpty ?? true)
+        }
+
         public init(
             title: String? = nil,
             attributedTitle: NSAttributedString? = nil,
@@ -310,7 +314,11 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         }
     }
 
-    open var preferredHeight: CGFloat { 46 }
+    open var preferredHeight: CGFloat {
+        guard adjustsFontForContentSizeCategory else { return 46 }
+        let tallestButton = buttons.map(\.intrinsicContentSize.height).max() ?? 0
+        return max(46, ceil(tallestButton))
+    }
 
     open var onSelection: ((Int) -> Void)?
 
@@ -485,6 +493,7 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             buttons.forEach { $0.invalidateIntrinsicContentSize() }
             invalidateTabLayout()
+            superview?.setNeedsLayout()
         }
     }
 
@@ -503,6 +512,25 @@ open class UnderlineTabBarView: UIView, SlidePagerTabBar {
     }
 
     // MARK: - SlidePagerTabBar & Rich Items
+
+    var hasRichItems: Bool {
+        buttons.contains { $0.item.hasRichContent }
+    }
+
+    func updateTitlesPreservingRichItems(_ titles: [String]) {
+        guard buttons.count == titles.count, hasRichItems else {
+            reloadTabs(titles: titles)
+            return
+        }
+        for (index, title) in titles.enumerated() {
+            var item = buttons[index].item
+            if item.attributedTitle == nil {
+                item.title = title
+                buttons[index].update(item: item)
+            }
+        }
+        invalidateTabLayout()
+    }
 
     open func reloadTabs(titles: [String]) {
         reloadTabs(items: titles.map { TabItem(title: $0) })

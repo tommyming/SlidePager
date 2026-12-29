@@ -24,9 +24,10 @@ public struct SlidePager<Header: View>: View {
     private let tabBarHeight: CGFloat
     private let isPagingEnabled: Bool
     private let stretchesHeaderOnPullDown: Bool
-    private let onRefresh: (@Sendable () async -> Void)?
+    private let onRefresh: (@MainActor @Sendable () async -> Void)?
     private let header: Header
     private let pages: [SlidePagerPageItem]
+    @State private var headerDragStartOffset: CGFloat?
 
     public init(
         model: SlidePagerModel,
@@ -34,7 +35,7 @@ public struct SlidePager<Header: View>: View {
         tabBarHeight: CGFloat = 46,
         isPagingEnabled: Bool = true,
         stretchesHeaderOnPullDown: Bool = true,
-        onRefresh: (@Sendable () async -> Void)? = nil,
+        onRefresh: (@MainActor @Sendable () async -> Void)? = nil,
         @ViewBuilder header: () -> Header,
         @SlidePagerPageBuilder pages: () -> [SlidePagerPageItem]
     ) {
@@ -108,17 +109,49 @@ public struct SlidePager<Header: View>: View {
     /// Header and tab bar, offset by the collapse amount of the active page.
     private var chrome: some View {
         let stretch = stretchesHeaderOnPullDown ? model.pullDistance : 0
+        let pullOffset = stretchesHeaderOnPullDown ? 0 : model.pullDistance
+        let refreshOffset = model.isRefreshing ? model.refreshTopInset : 0
         return VStack(spacing: 0) {
             if headerHeight > 0 {
                 header
                     .frame(height: headerHeight + stretch, alignment: .bottom)
                     .clipped()
+                    .overlay(alignment: .top) {
+                        if onRefresh != nil, stretchesHeaderOnPullDown, !model.isRefreshing, model.pullDistance > 20 {
+                            ProgressView()
+                                .padding(.top, 12)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(headerDragGesture)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("slidepager.header")
             }
             SlidePagerNativeTabBar(model: model, pages: pages, height: tabBarHeight)
         }
-        .offset(y: -model.headerOffset)
+        .offset(y: -model.headerOffset + pullOffset + refreshOffset)
+    }
+
+    private var headerDragGesture: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                if headerDragStartOffset == nil {
+                    guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                    headerDragStartOffset = model.activePageOffset
+                }
+                guard let start = headerDragStartOffset else { return }
+                let target = max(0, start - value.translation.height)
+                model.scrollActivePage(to: target, animated: false)
+            }
+            .onEnded { value in
+                defer { headerDragStartOffset = nil }
+                guard let start = headerDragStartOffset else { return }
+                let currentTarget = max(0, start - value.translation.height)
+                let predictedTarget = max(0, start - value.predictedEndTranslation.height)
+                if abs(predictedTarget - currentTarget) > 1 {
+                    model.scrollActivePage(to: predictedTarget, animated: true)
+                }
+            }
     }
 }
 
@@ -129,7 +162,7 @@ public extension SlidePager where Header == EmptyView {
         model: SlidePagerModel,
         tabBarHeight: CGFloat = 46,
         isPagingEnabled: Bool = true,
-        onRefresh: (@Sendable () async -> Void)? = nil,
+        onRefresh: (@MainActor @Sendable () async -> Void)? = nil,
         @SlidePagerPageBuilder pages: () -> [SlidePagerPageItem]
     ) {
         self.init(
@@ -154,7 +187,7 @@ private struct SlidePagerPageView: View {
     let headerHeight: CGFloat
     let tabBarHeight: CGFloat
     let viewportHeight: CGFloat
-    let onRefresh: (@Sendable () async -> Void)?
+    let onRefresh: (@MainActor @Sendable () async -> Void)?
     let content: AnyView
 
     var body: some View {
@@ -207,8 +240,15 @@ private func performScroll(animated: Bool, _ action: () -> Void) {
 @available(iOS 17, *)
 private extension View {
     @ViewBuilder
-    func refreshableIfNeeded(_ action: (@Sendable () async -> Void)?) -> some View {
-        if let action { refreshable { await action() } } else { self }
+    func refreshableIfNeeded(
+        model: SlidePagerModel,
+        _ action: (@MainActor @Sendable () async -> Void)?
+    ) -> some View {
+        if let action {
+            refreshable { await model.performRefresh(action) }
+        } else {
+            self
+        }
     }
 
     @ViewBuilder
@@ -233,7 +273,7 @@ private struct PositionedPage: View {
     let headerHeight: CGFloat
     let tabBarHeight: CGFloat
     let viewportHeight: CGFloat
-    let onRefresh: (@Sendable () async -> Void)?
+    let onRefresh: (@MainActor @Sendable () async -> Void)?
     let content: AnyView
     @State private var position = ScrollPosition(edge: .top)
 
@@ -247,14 +287,36 @@ private struct PositionedPage: View {
             )
         }
         .scrollPosition($position)
-        .trackVerticalOffset { model.pageDidScroll(id: id, y: $0) }
-        .refreshableIfNeeded(onRefresh)
+        .trackVerticalOffset { offset, topInset, maxScrollableY in
+            model.pageDidScroll(id: id, y: offset, topInset: topInset, maxScrollableY: maxScrollableY)
+            if let pending = model.pendingAlignmentTarget(for: id, maxScrollableY: maxScrollableY),
+               abs(offset - pending) > 1.0 {
+                position.scrollTo(y: pending)
+            }
+        }
+        .onScrollPhaseChange { _, newPhase in
+            if newPhase == .interacting {
+                model.pageDidBeginUserInteraction(id: id)
+            }
+        }
+        .refreshableIfNeeded(model: model, onRefresh)
         .onChange(of: model.headerOffset) { align() }
         .onChange(of: model.selectedID) { align() }
         .onChange(of: model.scrollCommand) { _, command in
             handleScrollCommand(command)
         }
-        .onAppear { align() }
+        .onAppear { alignOnAppear() }
+        .onDisappear { model.pageDidDisappear(id: id) }
+    }
+
+    private func alignOnAppear() {
+        guard let target = model.pageDidAppear(id: id) else { return }
+        position.scrollTo(y: target)
+        Task { @MainActor in
+            if model.pendingAlignments[id] == target {
+                position.scrollTo(y: target)
+            }
+        }
     }
 
     private func align() {
@@ -278,7 +340,7 @@ private struct ProxyPage: View {
     let headerHeight: CGFloat
     let tabBarHeight: CGFloat
     let viewportHeight: CGFloat
-    let onRefresh: (@Sendable () async -> Void)?
+    let onRefresh: (@MainActor @Sendable () async -> Void)?
     let content: AnyView
     private let topID = "SlidePager.top"
     private let collapsedID = "SlidePager.collapsed"
@@ -295,15 +357,30 @@ private struct ProxyPage: View {
                     collapsedID: collapsedID
                 )
             }
-            .trackVerticalOffset { model.pageDidScroll(id: id, y: $0) }
-            .refreshableIfNeeded(onRefresh)
+            .trackVerticalOffset { offset, topInset, maxScrollableY in
+                model.pageDidScroll(id: id, y: offset, topInset: topInset, maxScrollableY: maxScrollableY)
+            }
+            .refreshableIfNeeded(model: model, onRefresh)
             .onChange(of: model.headerOffset) { align(proxy) }
             .onChange(of: model.selectedID) { align(proxy) }
             .onChange(of: model.scrollCommand) { _, command in
                 handleScrollCommand(command, proxy: proxy)
             }
-            .onAppear { align(proxy) }
+            .onAppear { alignOnAppear(proxy) }
+            .onDisappear { model.pageDidDisappear(id: id) }
         }
+    }
+
+    private func alignOnAppear(_ proxy: ScrollViewProxy) {
+        guard let target = model.pageDidAppear(id: id) else { return }
+        let collapsed = target >= headerHeight / 2
+        let resolvedTarget = collapsed ? headerHeight : 0
+        if resolvedTarget > ScrollRules.epsilon {
+            model.pendingAlignments[id] = resolvedTarget
+        } else {
+            model.pendingAlignments.removeValue(forKey: id)
+        }
+        proxy.scrollTo(collapsed ? collapsedID : topID, anchor: .top)
     }
 
     private func align(_ proxy: ScrollViewProxy) {

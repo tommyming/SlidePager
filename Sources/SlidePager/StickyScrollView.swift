@@ -151,8 +151,13 @@ final class NestedHorizontalPolicy: NSObject {
 }
 
 enum StickyPanBypass {
+    private struct HookKey: Hashable {
+        let cls: ObjectIdentifier
+        let selector: Selector
+    }
+
     static let collapsePanName = "SlidePager.headerCollapse"
-    @MainActor private static var hookedFailureClasses = Set<ObjectIdentifier>()
+    @MainActor private static var hookedFailureMethods = Set<HookKey>()
     @MainActor private static var hookedShouldBegin = Set<ObjectIdentifier>()
     @MainActor private static var inspectedShouldBegin = Set<ObjectIdentifier>()
     // Address is the associated-object key. The stored 0 is never written.
@@ -165,9 +170,8 @@ enum StickyPanBypass {
     @MainActor
     static func install(for pan: UIPanGestureRecognizer) {
         let cls: AnyClass = type(of: pan)
-        guard hookedFailureClasses.insert(ObjectIdentifier(cls)).inserted else { return }
-        hookFailure(cls, NSSelectorFromString("shouldRequireFailureOfGestureRecognizer:"))
-        hookFailure(cls, NSSelectorFromString("shouldBeRequiredToFailByGestureRecognizer:"))
+        hookFailure(startingAt: cls, NSSelectorFromString("shouldRequireFailureOfGestureRecognizer:"))
+        hookFailure(startingAt: cls, NSSelectorFromString("shouldBeRequiredToFailByGestureRecognizer:"))
     }
 
     /// `shouldBegin` returning false keeps that scroll view's pan from claiming
@@ -206,6 +210,8 @@ enum StickyPanBypass {
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC
         )
         hookShouldBegin(UIScrollView.self)
+        hookShouldBeginHierarchy(startingAt: UICollectionView.self)
+        hookShouldBeginHierarchy(startingAt: UITableView.self)
     }
 
     @MainActor
@@ -291,8 +297,11 @@ enum StickyPanBypass {
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
-    private static func hookFailure(_ cls: AnyClass, _ selector: Selector) {
-        guard let method = class_getInstanceMethod(cls, selector) else { return }
+    @MainActor
+    private static func hookFailure(startingAt leaf: AnyClass, _ selector: Selector) {
+        guard let (owner, method) = directMethod(startingAt: leaf, selector: selector) else { return }
+        let key = HookKey(cls: ObjectIdentifier(owner), selector: selector)
+        guard hookedFailureMethods.insert(key).inserted else { return }
         let original = unsafeBitCast(method_getImplementation(method), to: FailureIMP.self)
         let block: @convention(block) (Any, UIGestureRecognizer) -> Bool = { object, other in
             let gesture = object as! UIGestureRecognizer
@@ -300,6 +309,22 @@ enum StickyPanBypass {
             return original(object, selector, other)
         }
         method_setImplementation(method, imp_implementationWithBlock(block))
+    }
+
+    @MainActor
+    private static func directMethod(startingAt leaf: AnyClass, selector: Selector) -> (AnyClass, Method)? {
+        var current: AnyClass? = leaf
+        while let cls = current {
+            var count: UInt32 = 0
+            if let methods = class_copyMethodList(cls, &count) {
+                defer { free(methods) }
+                for index in 0..<Int(count) where method_getName(methods[index]) == selector {
+                    return (cls, methods[index])
+                }
+            }
+            current = class_getSuperclass(cls)
+        }
+        return nil
     }
 
     /// `true` when one recognizer is the outer sticky pan (or its collapse pan)

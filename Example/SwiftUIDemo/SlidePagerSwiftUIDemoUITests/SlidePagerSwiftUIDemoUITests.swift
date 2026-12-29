@@ -121,4 +121,43 @@ final class SlidePagerSwiftUIDemoUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 3))
     }
+
+    func testCollapsedHeaderStaysCollapsedWhenJumpingToDistantTab() {
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 5))
+
+        let window = app.windows.firstMatch
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        lower.press(forDuration: 0.05, thenDragTo: upper)
+
+        XCTAssertTrue(app.staticTexts["List · collapsed"].waitForExistence(timeout: 4))
+
+        // Tap the distant List 2 tab (unmounted in LazyHStack) and verify header stays collapsed.
+        let list2Tab = app.buttons["List 2"]
+        XCTAssertTrue(list2Tab.waitForExistence(timeout: 3))
+        list2Tab.tap()
+
+        let expected = app.staticTexts["List 2 · collapsed"]
+        let appeared = expected.waitForExistence(timeout: 4)
+        let observed = app.otherElements["demo.statePill"].staticTexts.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(appeared, "Expected 'List 2 · collapsed', got \(observed)")
+    }
+
+    func testVerticalDragOnHeaderCollapsesHeaderAndButtonStillTaps() {
+        XCTAssertTrue(app.staticTexts["List · expanded"].waitForExistence(timeout: 5))
+
+        let toggleButton = app.buttons["demo.toggleHeaderSize"]
+        XCTAssertTrue(toggleButton.waitForExistence(timeout: 3))
+        toggleButton.tap()
+        toggleButton.tap()
+
+        // Drag upward starting directly inside the header area.
+        let header = app.otherElements["slidepager.header"]
+        XCTAssertTrue(header.waitForExistence(timeout: 3))
+        let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let end = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05))
+        start.press(forDuration: 0.05, thenDragTo: end)
+
+        XCTAssertTrue(app.staticTexts["List · collapsed"].waitForExistence(timeout: 4))
+    }
 }

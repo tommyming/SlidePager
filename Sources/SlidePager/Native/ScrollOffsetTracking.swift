@@ -22,36 +22,58 @@ enum SlidePagerCoordinateSpace {
 }
 
 @available(iOS 17, *)
+private struct VerticalScrollSample: Equatable {
+    let offset: CGFloat
+    let topInset: CGFloat
+    let maxScrollableY: CGFloat?
+}
+
+@available(iOS 17, *)
 extension View {
-    /// Calls `action` with a vertical scroll view's offset (`0` at rest).
-    /// Apply to the `ScrollView`; `contentMarker` must be applied to its content.
+    /// Calls `action` with a vertical scroll view's offset (`0` at rest), top content inset,
+    /// and maximum scrollable Y offset when known (iOS 18+).
+    /// Apply to the `ScrollView`; `verticalOffsetMarker` must be applied to its content.
     @ViewBuilder
-    func trackVerticalOffset(_ action: @escaping @MainActor (CGFloat) -> Void) -> some View {
+    func trackVerticalOffset(_ action: @escaping @MainActor (CGFloat, CGFloat, CGFloat?) -> Void) -> some View {
         if #available(iOS 18, *) {
-            onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, offset in
-                action(offset)
+            onScrollGeometryChange(for: VerticalScrollSample.self) { geometry in
+                let maxY = max(
+                    0,
+                    geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                        - geometry.containerSize.height
+                )
+                return VerticalScrollSample(
+                    offset: geometry.contentOffset.y + geometry.contentInsets.top,
+                    topInset: geometry.contentInsets.top,
+                    maxScrollableY: geometry.contentSize.height > 0 ? maxY : nil
+                )
+            } action: { _, sample in
+                action(sample.offset, sample.topInset, sample.maxScrollableY)
             }
         } else {
             coordinateSpace(name: SlidePagerCoordinateSpace.page)
                 .onPreferenceChange(OffsetPreferenceKey.self) { offset in
-                    MainActor.assumeIsolated { action(offset) }
+                    MainActor.assumeIsolated { action(offset, 0, nil) }
                 }
         }
     }
 
     /// iOS 17 fallback marker for ``trackVerticalOffset(_:)``: reports the
     /// content's position inside the page scroll view.
+    @ViewBuilder
     func verticalOffsetMarker() -> some View {
-        background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: OffsetPreferenceKey.self,
-                    value: -proxy.frame(in: .named(SlidePagerCoordinateSpace.page)).minY
-                )
-            }
-        )
+        if #available(iOS 18, *) {
+            self
+        } else {
+            background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: OffsetPreferenceKey.self,
+                        value: -proxy.frame(in: .named(SlidePagerCoordinateSpace.page)).minY
+                    )
+                }
+            )
+        }
     }
 
     /// Calls `action` with the horizontal page progress (`offset / pageWidth`).
@@ -71,15 +93,20 @@ extension View {
         }
     }
 
+    @ViewBuilder
     func pageProgressMarker() -> some View {
-        background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: ProgressPreferenceKey.self,
-                    value: -proxy.frame(in: .named(SlidePagerCoordinateSpace.pager)).minX
-                )
-            }
-        )
+        if #available(iOS 18, *) {
+            self
+        } else {
+            background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: ProgressPreferenceKey.self,
+                        value: -proxy.frame(in: .named(SlidePagerCoordinateSpace.pager)).minX
+                    )
+                }
+            )
+        }
     }
 }
 #endif

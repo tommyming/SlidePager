@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// The collapse state of the header.
-public enum StickyState: Equatable {
+public enum StickyState: Equatable, Sendable {
     /// The header is fully visible (`progress == 0`).
     case expanded
     /// The header is somewhere between fully visible and pinned
@@ -32,7 +32,7 @@ public enum StickyState: Equatable {
 
 /// How the header settles when a vertical drag or coast ends while partially
 /// collapsed.
-public enum HeaderSnapBehavior: Equatable {
+public enum HeaderSnapBehavior: Equatable, Sendable {
     /// No snapping: the header rests wherever the user releases it (default).
     case none
     /// Snaps to `.expanded` or `.collapsed` based on which side of `threshold`

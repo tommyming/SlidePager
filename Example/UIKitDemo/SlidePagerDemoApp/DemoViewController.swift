@@ -301,9 +301,19 @@ public final class DemoViewController: SlidePagerViewController, SlidePagerDeleg
     private func toggleTabBar() {
         usingCustomTabBar.toggle()
         let pageTitles = titles(of: pages)
-        let bar: UnderlineTabBarView = usingCustomTabBar
-            ? DemoTabBar(titles: pageTitles)
-            : UnderlineTabBarView(titles: pageTitles)
+        let bar: UnderlineTabBarView
+        if usingCustomTabBar {
+            let items = pageTitles.enumerated().map { index, title in
+                UnderlineTabBarView.TabItem(
+                    title: title,
+                    image: index == 0 ? UIImage(systemName: "list.bullet") : nil,
+                    badge: tabsRestyled && index == 0 ? "3" : nil
+                )
+            }
+            bar = DemoTabBar(items: items)
+        } else {
+            bar = UnderlineTabBarView(titles: pageTitles)
+        }
         tabBarView = bar
         applyTabStyle()
     }

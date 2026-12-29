@@ -98,7 +98,7 @@ pager.scrollView.refreshControl = refresh
 
 ## Tab bars
 
-The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `underlineHeight`, `underlineWidth` (`.automatic`, `.fixed(_:)`, `.content(padding:)`, `.tab(inset:)`), `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, `badgeBackgroundColor`, `badgeTextColor`, `badgeFont`, `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`), `contentInsets`, `tabSpacing`, `separatorColor`, and `adjustsFontForContentSizeCategory` (Dynamic Type). Use `UnderlineTabBarView.TabItem` (`reloadTabs(items:)`, `setItem(_:at:)`, `setBadge(_:at:)`) for icons, badges, or attributed titles. Subclasses can also override `preferredHeight` (`46` by default) and `SlidePagerTabBar` methods.
+The built-in `UnderlineTabBarView` is `open` and supports live configuration of `underlineColor`, `underlineHeight`, `underlineWidth` (`.automatic`, `.fixed(_:)`, `.content(padding:)`, `.tab(inset:)`), `titleFont`, `tabTitleColor`, `selectedTabTitleColor`, `badgeBackgroundColor`, `badgeTextColor`, `badgeFont`, `distribution` (`.leading` scrollable tabs by default, or `.fillEqually`), `contentInsets`, `tabSpacing`, `separatorColor`, and `adjustsFontForContentSizeCategory` (Dynamic Type). Use `UnderlineTabBarView.TabItem` (`UnderlineTabBarView(items:)`, `reloadTabs(items:)`, `setItem(_:at:)`, `setBadge(_:at:)`) for icons, badges, or attributed titles. Passing a preconfigured `UnderlineTabBarView(items:)` into `SlidePagerViewController` keeps its icons, badges, and attributed titles intact on load and across `reloadTabTitles()`. `preferredHeight` defaults to `46` and grows automatically for large Dynamic Type text when `adjustsFontForContentSizeCategory` is `true`. Subclasses can override `preferredHeight` and `SlidePagerTabBar` methods. `StickyState`, `HeaderSnapBehavior`, `UnderlineTabBarView.Distribution`, and `UnderlineTabBarView.UnderlineWidth` conform to `Sendable`.
 
 To use a custom tab bar, provide any `UIView` conforming to `SlidePagerTabBar`:
 
@@ -204,11 +204,11 @@ struct ProfileScreen: View {
 }
 ```
 
-- **Do not nest a vertical `ScrollView` or `List` inside `SlidePagerPageItem`:** `SlidePager` already provides each page's vertical `ScrollView`, so pass plain content such as `LazyVStack`, `LazyVGrid`, or `VStack`. (`SlidePagerPageItem(_:id:content:)` defaults `id` to `AnyHashable(title)`; use `SlidePagerPageItem(id:item:content:)` with `UnderlineTabBarView.TabItem` for tab icons and badges.)
-- **Header & paging options:** Omit the `header:` closure (`SlidePager(model:tabBarHeight:isPagingEnabled:onRefresh:pages:)`) for headerless mode, set `tabBarHeight` (`46` by default), toggle `isPagingEnabled` (`true` by default) or `stretchesHeaderOnPullDown` (`true` by default), and provide an async `onRefresh` closure for pull-to-refresh.
-- **Model state & control:** `SlidePagerModel` exposes observable `selectedID`, `selectedIndex`, `stickyState`, `headerOffset`, `pullDistance`, and `pageProgress`, plus `select(_:animated:)`, `scrollToTop(animated:)`, and `setStickyState(_:animated:)`.
-- **iOS 17 vs. iOS 18+ alignment:** On iOS 18+, inactive pages sync to exact `headerOffset` values via `ScrollPosition`. On iOS 17, inactive pages align via `ScrollViewReader`, snapping partially collapsed headers to expanded or collapsed on tab switches.
-- **Differences from UIKit:** `minimumHeaderHeight`, `headerSnapBehavior`, custom `SlidePagerTabBar` views, and `SlidePagerDelegate` are currently UIKit-only (`SlidePagerViewController`). In native SwiftUI, observe `SlidePagerModel` directly instead of using a delegate.
+- **Do not nest a vertical `ScrollView` or `List` inside `SlidePagerPageItem`.** `SlidePager` provides each page's vertical `ScrollView`, so pass plain content such as `LazyVStack`, `LazyVGrid`, or `VStack`. `SlidePagerPageItem(_:id:content:)` defaults `id` to `AnyHashable(title)`. Use `SlidePagerPageItem(id:item:content:)` with `UnderlineTabBarView.TabItem` for tab icons, badges, and attributed titles. `SlidePagerPageBuilder` also supports `if #available(...)` blocks inside `pages:`.
+- **Header, gestures, and pull-to-refresh.** Omit the `header:` closure (`SlidePager(model:tabBarHeight:isPagingEnabled:onRefresh:pages:)`) for headerless mode. Set `tabBarHeight` (`46` by default), toggle `isPagingEnabled` (`true` by default) or `stretchesHeaderOnPullDown` (`true` by default), and pass a `@MainActor` async `onRefresh` closure for pull-to-refresh. Vertical drags started directly on the header collapse and expand it while keeping buttons inside the header tappable.
+- **Model state and control.** `SlidePagerModel` exposes observable `selectedID`, `selectedIndex`, `stickyState`, `headerOffset`, `pullDistance`, `pageProgress`, and `isRefreshing`, plus `select(_:animated:)`, `scrollToTop(animated:)`, and `setStickyState(_:animated:)`. Once pages are configured, `select(_:animated:)` ignores unknown IDs, and switching to a lazily mounted or remounted page preserves the active header collapse offset.
+- **iOS 17 vs. iOS 18+ alignment.** On iOS 18+, `SlidePager` uses `onScrollGeometryChange` and `ScrollPosition` for exact offset tracking and alignment with no `GeometryReader` preference overhead. On iOS 17, inactive pages align through `ScrollViewReader`, snapping partially collapsed headers to expanded or collapsed on tab switches.
+- **Differences from UIKit.** `minimumHeaderHeight`, `headerSnapBehavior`, custom `SlidePagerTabBar` views, and `SlidePagerDelegate` are currently UIKit-only (`SlidePagerViewController`). In native SwiftUI, observe `SlidePagerModel` directly instead of using a delegate.
 
 ### iOS 15–16 (`SlidePagerView`)
 
@@ -224,8 +224,8 @@ For iOS 15–16 targets—or when mixing UIKit `UIViewController` pages via `Sli
 
 ## Demo & tests
 
-- **`Example/UIKitDemo/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties.
-- **`Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app and its UI tests.
+- **`Example/UIKitDemo/SlidePagerDemoApp.xcodeproj`** (UIKit, iOS 15+): Open in Xcode and press **Cmd+R** to explore list, grid, and short pages alongside a **Configure** menu exercising all `open` properties and rich `UnderlineTabBarView(items:)` tab items.
+- **`Example/SwiftUIDemo/SlidePagerSwiftUIDemo.xcodeproj`** (native SwiftUI, iOS 17+): Open in Xcode and press **Cmd+R** to run the native `SlidePager` + `SlidePagerModel` demo app (including rich tab items, direct header dragging, and pull-to-refresh) and its UI tests.
 
 From the command line (pick an available simulator from `xcrun simctl list devices available`):
 

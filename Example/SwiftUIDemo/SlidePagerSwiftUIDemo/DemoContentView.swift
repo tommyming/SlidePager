@@ -12,6 +12,7 @@ struct DemoContentView: View {
     @State private var showingAlternateHeader = false
     @State private var isHeaderRemoved = false
     @State private var usingAlternatePages = false
+    @State private var usingRichTabs = false
     @State private var isRefreshControlEnabled = true
     @State private var isRefreshingStatus = false
 
@@ -29,6 +30,11 @@ struct DemoContentView: View {
         return titles.indices.contains(index) ? titles[index] : "—"
     }
 
+    private var refreshAction: (@MainActor @Sendable () async -> Void)? {
+        guard isRefreshControlEnabled else { return nil }
+        return { await handlePullToRefresh() }
+    }
+
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             SlidePager(
@@ -36,7 +42,7 @@ struct DemoContentView: View {
                 headerHeight: activeHeaderHeight,
                 isPagingEnabled: isPagingEnabled,
                 stretchesHeaderOnPullDown: stretchesHeaderOnPullDown,
-                onRefresh: isRefreshControlEnabled ? { await handlePullToRefresh() } : nil
+                onRefresh: refreshAction
             ) {
                 headerContent
             } pages: {
@@ -46,6 +52,35 @@ struct DemoContentView: View {
                     }
                     SlidePagerPageItem("About") {
                         DemoShortPageView()
+                    }
+                } else if usingRichTabs {
+                    SlidePagerPageItem(
+                        id: "List",
+                        item: UnderlineTabBarView.TabItem(
+                            title: "List",
+                            image: UIImage(systemName: "list.bullet"),
+                            badge: "3"
+                        )
+                    ) {
+                        DemoListPageView(rows: 60, showCarousel: true)
+                    }
+                    SlidePagerPageItem(
+                        id: "Grid",
+                        item: UnderlineTabBarView.TabItem(
+                            attributedTitle: NSAttributedString(
+                                string: "Grid",
+                                attributes: [.foregroundColor: UIColor.systemIndigo]
+                            ),
+                            image: UIImage(systemName: "square.grid.2x2")
+                        )
+                    ) {
+                        DemoGridPageView(itemCount: 120)
+                    }
+                    SlidePagerPageItem("Short") {
+                        DemoShortPageView()
+                    }
+                    SlidePagerPageItem("List 2") {
+                        DemoListPageView(rows: 12, showCarousel: false)
                     }
                 } else {
                     SlidePagerPageItem("List") {
@@ -137,6 +172,11 @@ struct DemoContentView: View {
                 usingAlternatePages.toggle()
             }
 
+            Button(usingRichTabs ? "Plain tabs" : "Rich tabs (icons & badges)") {
+                usingAlternatePages = false
+                usingRichTabs.toggle()
+            }
+
             Button(showingAlternateHeader ? "Restore header" : "Replace header") {
                 isHeaderRemoved = false
                 showingAlternateHeader.toggle()
@@ -181,13 +221,13 @@ struct DemoContentView: View {
     // MARK: - State Pill
 
     private var statePill: some View {
-        let refreshSuffix = isRefreshingStatus ? " · Refreshing…" : ""
+        let refreshSuffix = (isRefreshingStatus || model.isRefreshing) ? " · Refreshing…" : ""
         return VStack(alignment: .leading, spacing: 2) {
             Text("header y=\(Int(model.headerOffset)) · progress=\(String(format: "%.2f", model.pageProgress))")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
 
-            Text("\(activeTitle) · \(model.stickyState)\(refreshSuffix)")
+            Text("\(activeTitle) · \(String(describing: model.stickyState))\(refreshSuffix)")
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(.primary)
         }

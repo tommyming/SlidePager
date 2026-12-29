@@ -342,4 +342,16 @@ struct UnderlineTabBarStylingTests {
         let titleLabel = try #require(bar.buttons[0].subviews.compactMap { $0 as? UILabel }.first)
         #expect(iconFrame.minX >= titleLabel.frame.maxX)
     }
+
+    @Test("preferredHeight grows for large fonts when Dynamic Type is enabled")
+    func preferredHeightGrowsForLargeFont() {
+        let bar = makeLaidOutBar(titles: ["Home", "Explore"])
+        #expect(bar.preferredHeight == 46)
+
+        bar.titleFont = .systemFont(ofSize: 40, weight: .bold)
+        #expect(bar.preferredHeight > 46)
+
+        bar.adjustsFontForContentSizeCategory = false
+        #expect(bar.preferredHeight == 46)
+    }
 }

@@ -9,6 +9,12 @@ struct SlidePagerNativeTabBar: View {
     let pages: [SlidePagerPageItem]
     let height: CGFloat
 
+    private var clampedProgress: CGFloat {
+        let upper = CGFloat(max(pages.count - 1, 0))
+        guard model.pageProgress.isFinite else { return 0 }
+        return min(max(0, model.pageProgress), upper)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let tabWidth = proxy.size.width / CGFloat(max(pages.count, 1))
@@ -22,7 +28,7 @@ struct SlidePagerNativeTabBar: View {
                 Rectangle()
                     .fill(Color.accentColor)
                     .frame(width: tabWidth, height: 2)
-                    .offset(x: model.pageProgress * tabWidth)
+                    .offset(x: clampedProgress * tabWidth)
                     .accessibilityIdentifier("slidepager.indicator")
             }
         }
@@ -32,7 +38,7 @@ struct SlidePagerNativeTabBar: View {
     }
 
     private func tab(_ page: SlidePagerPageItem, index: Int) -> some View {
-        let selected = Int(model.pageProgress.rounded()) == index
+        let selected = Int(clampedProgress.rounded()) == index
         return Button {
             if model.activeID == page.id {
                 model.scrollToTop()
@@ -44,9 +50,8 @@ struct SlidePagerNativeTabBar: View {
                 if let image = selected ? (page.item?.selectedImage ?? page.item?.image) : page.item?.image {
                     Image(uiImage: image)
                 }
-                Text(page.title)
-                    .fontWeight(selected ? .semibold : .regular)
-                if let badge = page.item?.badge {
+                tabTitle(for: page, selected: selected)
+                if let badge = page.item?.badge, !badge.isEmpty {
                     Text(badge)
                         .font(.caption2)
                         .padding(.horizontal, 5)
@@ -61,6 +66,17 @@ struct SlidePagerNativeTabBar: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("slidepager.tab.\(page.title)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func tabTitle(for page: SlidePagerPageItem, selected: Bool) -> some View {
+        if let attributed = page.item?.attributedTitle,
+           let swiftUIAttributed = try? AttributedString(attributed, including: \.uiKit) {
+            Text(swiftUIAttributed)
+        } else {
+            Text(page.title)
+                .fontWeight(selected ? .semibold : .regular)
+        }
     }
 }
 #endif

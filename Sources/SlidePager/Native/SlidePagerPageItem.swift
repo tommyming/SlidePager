@@ -46,5 +46,6 @@ public enum SlidePagerPageBuilder {
     public static func buildOptional(_ pages: [SlidePagerPageItem]?) -> [SlidePagerPageItem] { pages ?? [] }
     public static func buildEither(first pages: [SlidePagerPageItem]) -> [SlidePagerPageItem] { pages }
     public static func buildEither(second pages: [SlidePagerPageItem]) -> [SlidePagerPageItem] { pages }
+    public static func buildLimitedAvailability(_ pages: [SlidePagerPageItem]) -> [SlidePagerPageItem] { pages }
 }
 #endif

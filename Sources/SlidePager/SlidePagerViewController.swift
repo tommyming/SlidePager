@@ -354,7 +354,12 @@ open class SlidePagerViewController: UIViewController {
     /// Reloads tab bar titles from `pages` while keeping the current pages,
     /// scroll positions, and selection intact.
     public func reloadTabTitles() {
-        _tabBar.reloadTabs(titles: tabTitles(for: pages))
+        let titles = tabTitles(for: pages)
+        if let underlineBar = _tabBar as? UnderlineTabBarView {
+            underlineBar.updateTitlesPreservingRichItems(titles)
+        } else {
+            _tabBar.reloadTabs(titles: titles)
+        }
         if pages.indices.contains(selectedIndex) {
             _tabBar.setSelectedIndex(selectedIndex, animated: false)
         }
@@ -646,7 +651,12 @@ open class SlidePagerViewController: UIViewController {
         tabBar.onSelection = { [weak self] index in
             self?.tabBarDidSelect(index)
         }
-        tabBar.reloadTabs(titles: tabTitles(for: pages))
+        let preserveRichItems = (tabBar as? UnderlineTabBarView).map { bar in
+            bar.buttons.count == pages.count && bar.hasRichItems
+        } ?? false
+        if !preserveRichItems {
+            tabBar.reloadTabs(titles: tabTitles(for: pages))
+        }
         guard pageHostView.superview != nil else { return }
         if pages.indices.contains(selectedIndex) {
             tabBar.setSelectedIndex(selectedIndex, animated: false)

@@ -159,5 +159,47 @@ struct SlidePagerViewSwiftUITests {
         #expect(pager.pages.count == 2)
         #expect(pager.pages[1] === uikitPage)
     }
+
+    @Test("SlidePagerView Coordinator ignores stale stickyState echoes during continuous drags")
+    func coordinatorDoesNotFightInteractiveStickyStateDrag() {
+        var sticky: StickyState = .expanded
+        let stickyBinding = Binding(get: { sticky }, set: { sticky = $0 })
+
+        let view = SlidePagerView(
+            headerHeight: 200,
+            tabs: [
+                SlidePagerTab("Posts") { Text("Posts") },
+                SlidePagerTab("Media") { Text("Media") },
+            ],
+            stickyState: stickyBinding
+        ) {
+            Color.blue
+        }
+
+        let coordinator = view.makeCoordinator()
+        let pager = SlidePagerViewController()
+        pager.delegate = coordinator
+        coordinator.apply(parent: view, to: pager, isInitial: true)
+        pager.loadViewIfNeeded()
+        pager.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        pager.view.layoutIfNeeded()
+
+        // Simulate interactive drag moving header to 0.25, then 0.50 before SwiftUI applies the update.
+        pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 50), animated: false)
+        #expect(pager.stickyState == .partiallyCollapsed(progress: 0.25))
+        pager.outerScrollView.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
+        #expect(pager.stickyState == .partiallyCollapsed(progress: 0.5))
+
+        // Re-applying with unchanged SwiftUI binding (.expanded) must NOT snap the pager back to 0.
+        coordinator.apply(parent: view, to: pager, isInitial: false)
+        #expect(abs(pager.outerScrollView.contentOffset.y - 100) < 0.6)
+        #expect(pager.stickyState == .partiallyCollapsed(progress: 0.5))
+
+        // An explicit SwiftUI binding change (.collapsed) still applies normally.
+        sticky = .collapsed
+        coordinator.apply(parent: view, to: pager, isInitial: false)
+        #expect(abs(pager.outerScrollView.contentOffset.y - 200) < 0.6)
+        #expect(pager.stickyState == .collapsed)
+    }
 }
 #endif

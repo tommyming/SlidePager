@@ -14,6 +14,7 @@ final class HeaderHandoffCoordinator {
         var origin: Origin
         var velocity: CGFloat
         var startTime: CFTimeInterval
+        var lastMovementTime: CFTimeInterval
         var extraFingerDown: CGFloat
         let displayLink: CADisplayLink
     }
@@ -56,6 +57,7 @@ final class HeaderHandoffCoordinator {
     private var suspendedPageBounces: (scrollView: UIScrollView, bounces: Bool)?
     private var lastDecelSample: DecelSample?
     private var host: Host?
+    nonisolated(unsafe) private var activeDisplayLink: CADisplayLink?
 
     private lazy var coastBox: CoastBox = {
         let box = CoastBox()
@@ -76,9 +78,12 @@ final class HeaderHandoffCoordinator {
     }
 
     deinit {
-        MainActor.assumeIsolated {
-            if case .coasting(let session) = state {
-                session.displayLink.invalidate()
+        guard let link = activeDisplayLink else { return }
+        if Thread.isMainThread {
+            link.invalidate()
+        } else {
+            DispatchQueue.main.async {
+                link.invalidate()
             }
         }
     }
@@ -129,6 +134,7 @@ final class HeaderHandoffCoordinator {
     func stopCoast(endingPan: Bool = true) {
         if case .coasting(let session) = state {
             session.displayLink.invalidate()
+            activeDisplayLink = nil
             state = .idle
         }
         if endingPan {
@@ -139,6 +145,7 @@ final class HeaderHandoffCoordinator {
     func endCollapsePan() {
         if case .coasting(let session) = state {
             session.displayLink.invalidate()
+            activeDisplayLink = nil
         }
         restorePageBounces()
         state = .idle
@@ -296,12 +303,15 @@ final class HeaderHandoffCoordinator {
         )
         let link = CADisplayLink(target: coastBox, selector: #selector(CoastBox.tick(_:)))
         link.add(to: .main, forMode: .common)
+        activeDisplayLink = link
         didDriveGesture = true
+        let now = CACurrentMediaTime()
         state = .coasting(
             CoastSession(
                 origin: snapshot,
                 velocity: fingerVelocity,
-                startTime: CACurrentMediaTime(),
+                startTime: now,
+                lastMovementTime: now,
                 extraFingerDown: 0,
                 displayLink: link
             )
@@ -313,7 +323,8 @@ final class HeaderHandoffCoordinator {
             stopCoast()
             return
         }
-        let time = CGFloat(max(0, link.timestamp - session.startTime))
+        let now = max(session.startTime, link.timestamp)
+        let time = CGFloat(now - session.startTime)
         let rate = host.outerScrollView.decelerationRate.rawValue
         session.extraFingerDown = ScrollRules.coastDistance(
             velocity: session.velocity,
@@ -324,10 +335,15 @@ final class HeaderHandoffCoordinator {
         let beforeOuter = host.outerScrollView.contentOffset.y
         let beforePage = host.currentPageScrollView()?.contentOffset.y ?? beforeOuter
         applyLinkedOffsets()
+        let movedOuter = abs(host.outerScrollView.contentOffset.y - beforeOuter) >= 0.01
+        let movedPage = abs((host.currentPageScrollView()?.contentOffset.y ?? beforePage) - beforePage) >= 0.01
+        if movedOuter || movedPage {
+            session.lastMovementTime = now
+            state = .coasting(session)
+        }
         let speed = abs(ScrollRules.coastSpeed(velocity: session.velocity, decelerationRate: rate, time: time))
-        let outerStuck = abs(host.outerScrollView.contentOffset.y - beforeOuter) < ScrollRules.epsilon
-        let pageStuck = abs((host.currentPageScrollView()?.contentOffset.y ?? beforePage) - beforePage) < ScrollRules.epsilon
-        if speed < ScrollRules.minimumCoastSpeed || (time > 0.05 && outerStuck && pageStuck) {
+        let stuck = (now - session.lastMovementTime) > 0.05
+        if speed < ScrollRules.minimumCoastSpeed || stuck {
             stopCoast()
             host.onGestureFinished()
         }
@@ -416,11 +432,12 @@ final class HeaderHandoffCoordinator {
         // and outer bottom (collapsed on a page that cannot scroll).
         let preserveTopBounce = !coasting && combined < minOuter && host.outerScrollView.isTracking
         let preserveBottomBounce = !coasting && combined > maxSticky && !pageScrollable && host.outerScrollView.isTracking
+        let writeThreshold: CGFloat = coasting ? 0.01 : ScrollRules.epsilon
         if !preserveTopBounce, !preserveBottomBounce,
-           abs(linked.outerY - host.outerScrollView.contentOffset.y) > ScrollRules.epsilon {
+           abs(linked.outerY - host.outerScrollView.contentOffset.y) > writeThreshold {
             ScrollViewMetrics.pin(host.outerScrollView, toY: linked.outerY)
         }
-        if let page, abs(linked.pageY - page.contentOffset.y) > ScrollRules.epsilon {
+        if let page, abs(linked.pageY - page.contentOffset.y) > writeThreshold {
             ScrollViewMetrics.pin(page, toY: linked.pageY)
         }
     }

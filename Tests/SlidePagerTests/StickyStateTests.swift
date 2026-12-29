@@ -4,28 +4,12 @@ import Testing
 @testable import SlidePager
 
 /// One `StickyState.resolve` case: raw inputs plus the expected state.
-/// `StickyState` itself is not Sendable, and parameterized arguments must be,
-/// so the expectation is carried by this Sendable mirror.
 struct ResolveCase: Sendable {
-    enum Expected: Sendable {
-        case expanded
-        case partial(CGFloat)
-        case collapsed
-
-        var state: StickyState {
-            switch self {
-            case .expanded: return .expanded
-            case .partial(let progress): return .partiallyCollapsed(progress: progress)
-            case .collapsed: return .collapsed
-            }
-        }
-    }
-
     let collapse: CGFloat
     let maxSticky: CGFloat
-    let expected: Expected
+    let expected: StickyState
 
-    init(_ collapse: CGFloat, _ maxSticky: CGFloat, _ expected: Expected) {
+    init(_ collapse: CGFloat, _ maxSticky: CGFloat, _ expected: StickyState) {
         self.collapse = collapse
         self.maxSticky = maxSticky
         self.expected = expected
@@ -45,10 +29,10 @@ struct StickyStateTests {
         ResolveCase(-30, 200, .expanded),       // top bounce
         ResolveCase(-40, 200, .expanded),
         // Partial: strict interior, progress == collapse / max.
-        ResolveCase(100, 200, .partial(0.5)),
-        ResolveCase(150, 200, .partial(0.75)),
-        ResolveCase(50, 200, .partial(0.25)),
-        ResolveCase(1, 3, .partial(1.0 / 3.0)),
+        ResolveCase(100, 200, .partiallyCollapsed(progress: 0.5)),
+        ResolveCase(150, 200, .partiallyCollapsed(progress: 0.75)),
+        ResolveCase(50, 200, .partiallyCollapsed(progress: 0.25)),
+        ResolveCase(1, 3, .partiallyCollapsed(progress: 1.0 / 3.0)),
         // Collapsed: within epsilon of the max, overshoot clamps.
         ResolveCase(199.5, 200, .collapsed),
         ResolveCase(200, 200, .collapsed),
@@ -64,15 +48,15 @@ struct StickyStateTests {
         let resolved = StickyState.resolve(
             collapse: testCase.collapse, maxStickyOffset: testCase.maxSticky
         )
-        #expect(resolved == testCase.expected.state)
+        #expect(resolved == testCase.expected)
     }
 
     @Test("progress is exact for each case", arguments: [
-        (ResolveCase.Expected.expanded, CGFloat(0)),
-        (.partial(0.3), 0.3),
+        (StickyState.expanded, CGFloat(0)),
+        (.partiallyCollapsed(progress: 0.3), 0.3),
         (.collapsed, 1),
     ])
-    func progressIsExact(expected: ResolveCase.Expected, progress: CGFloat) {
-        #expect(expected.state.progress == progress)
+    func progressIsExact(state: StickyState, progress: CGFloat) {
+        #expect(state.progress == progress)
     }
 }

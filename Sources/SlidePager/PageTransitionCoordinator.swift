@@ -52,14 +52,20 @@ final class PageTransitionCoordinator {
     var indicator = PagingIndicatorTracker()
 
     private var pagingOffsetObservation: NSKeyValueObservation?
-    private weak var configuredPagingScrollView: UIScrollView?
+    nonisolated(unsafe) private weak var configuredPagingScrollView: UIScrollView?
     private var pagingHost: PagingHost?
     private var onPagingScroll: ((UIScrollView, CGFloat?) -> Void)?
     private var isClampingPagingOffset = false
 
     deinit {
-        MainActor.assumeIsolated {
-            if let paging = configuredPagingScrollView {
+        guard let paging = configuredPagingScrollView else { return }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                StickyPanBypass.clearPolicy(on: paging)
+                StickyPanBypass.clearNestedHorizontalPolicy(on: paging)
+            }
+        } else {
+            DispatchQueue.main.async {
                 StickyPanBypass.clearPolicy(on: paging)
                 StickyPanBypass.clearNestedHorizontalPolicy(on: paging)
             }

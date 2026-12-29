@@ -140,12 +140,89 @@ struct SlidePagerModelTests {
         #expect(model.stickyState == .collapsed)
 
         model.syncConfiguration(headerHeight: 230, pageIDs: ["a", "b"])
-        #expect(model.headerOffset == 140)
-        #expect(model.stickyState == .partiallyCollapsed(progress: 140.0 / 230.0))
+        #expect(model.headerOffset == 200)
+        #expect(model.stickyState == .partiallyCollapsed(progress: 200.0 / 230.0))
 
         model.syncConfiguration(headerHeight: 0, pageIDs: ["a", "b"])
         #expect(model.headerOffset == 0)
         #expect(model.stickyState == .collapsed)
+    }
+
+    @Test func growingHeaderWhileDeeplyScrolledStaysCollapsed() {
+        guard #available(iOS 17, *) else { return }
+        let model = makeModel(headerHeight: 140)
+        model.pageDidScroll(id: "a", y: 500)
+        #expect(model.headerOffset == 140)
+        #expect(model.stickyState == .collapsed)
+
+        model.syncConfiguration(headerHeight: 230, pageIDs: ["a", "b"])
+        #expect(model.headerOffset == 230)
+        #expect(model.stickyState == .collapsed)
+    }
+
+    @Test func selectIgnoresUnknownIDWhenPagesAreConfigured() {
+        guard #available(iOS 17, *) else { return }
+        let model = makeModel(headerHeight: 200, pageIDs: ["a", "b"])
+        model.select("a", animated: false)
+        model.select("missing", animated: false)
+
+        #expect(model.selectedID == AnyHashable("a"))
+        #expect(model.activeID == AnyHashable("a"))
+        model.pageDidScroll(id: "a", y: 90)
+        #expect(model.headerOffset == 90)
+    }
+
+    @Test func newlyMountedActivePageAlignsToCollapsedHeaderAndIgnoresInitialZero() {
+        guard #available(iOS 17, *) else { return }
+        let model = makeModel(headerHeight: 200, pageIDs: ["a", "b", "c", "d"])
+        model.pageDidScroll(id: "a", y: 300)
+        #expect(model.headerOffset == 200)
+        #expect(model.stickyState == .collapsed)
+
+        // Jump to an unmounted page ("d"): selectedID becomes "d" before "d" appears.
+        model.select("d", animated: false)
+        let target = model.pageDidAppear(id: "d")
+        #expect(target == 200)
+
+        // Initial unaligned y = 0 callback must not snap the collapsed header back to expanded.
+        model.pageDidScroll(id: "d", y: 0)
+        #expect(model.headerOffset == 200)
+        #expect(model.stickyState == .collapsed)
+
+        // Once alignment lands at y = 200, subsequent scrolling drives the header normally.
+        model.pageDidScroll(id: "d", y: 200)
+        #expect(model.headerOffset == 200)
+        model.pageDidScroll(id: "d", y: 50)
+        #expect(model.headerOffset == 50)
+        #expect(model.stickyState == .partiallyCollapsed(progress: 0.25))
+    }
+
+    @Test func remountedPageRestoresDeeperOffsetWhenCollapsed() {
+        guard #available(iOS 17, *) else { return }
+        let model = makeModel(headerHeight: 200, pageIDs: ["a", "b"])
+        model.pageDidScroll(id: "a", y: 300)
+        model.select("b", animated: false)
+        model.pageDidScroll(id: "b", y: 450)
+
+        // Simulate LazyHStack evicting "b" and later remounting it while still collapsed.
+        model.pageDidDisappear(id: "b")
+        #expect(model.pageDidAppear(id: "b") == 450)
+    }
+
+    @Test func performRefreshTracksRefreshingStateAndTopInset() async {
+        guard #available(iOS 17, *) else { return }
+        let model = makeModel(headerHeight: 200)
+        model.pageDidScroll(id: "a", y: 0, topInset: 0)
+        #expect(!model.isRefreshing)
+        #expect(model.refreshTopInset == 0)
+
+        await model.performRefresh {
+            #expect(model.isRefreshing)
+            model.pageDidScroll(id: "a", y: 0, topInset: 60)
+            #expect(model.refreshTopInset == 60)
+        }
+        #expect(!model.isRefreshing)
+        #expect(model.refreshTopInset == 0)
     }
 
     @Test func syncConfigurationResetsInvalidSelectedIDAndKeepsValidSelection() {
