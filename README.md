@@ -15,7 +15,7 @@ A sticky-header pager container for **UIKit (iOS 15+)** and **native SwiftUI (iO
 
 While the header is visible, vertical drags collapse it. Once the tab bar pins, vertical drags scroll the active page. Horizontal swipes stay dedicated to paging.
 
-**Requirements:** iOS 15+ (UIKit & `SlidePagerView`) · iOS 17+ (native SwiftUI `SlidePager`) · Swift 6+ · Zero dependencies · [API Documentation](https://swiftpackageindex.com/tommyming/SlidePager/documentation)
+**Requirements:** iOS 15+ (UIKit & `SlidePagerView`) · iOS 17+ (native SwiftUI `SlidePager`) · Swift 6+ · Zero dependencies · [API Documentation](https://swiftpackageindex.com/tommyming/SlidePager/~/documentation/slidepager)
 
 | Entry point | Framework & iOS | When to use |
 |---|---|---|
