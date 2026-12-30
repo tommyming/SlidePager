@@ -31,7 +31,7 @@ While the header is visible, vertical drags collapse it. Once the tab bar pins, 
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tommyming/SlidePager", from: "1.6.0"),
+    .package(url: "https://github.com/tommyming/SlidePager", from: "1.6.1"),
 ],
 targets: [
     .target(
